@@ -49,7 +49,6 @@ const AdminOrders = () => {
   const appliedSearch = searchParams.get('search') ?? '';
   const [searchInput, setSearchInput] = useState(appliedSearch);
   const [searchError, setSearchError] = useState('');
-  const [searchOpen, setSearchOpen] = useState(Boolean(appliedSearch));
   useEffect(() => {
     setSearchInput(appliedSearch);
     setSearchError('');
@@ -240,39 +239,8 @@ const AdminOrders = () => {
         />
       )}
       <div className={classes.OrdersWorkspace}>
-        <div className={classes.Feedback}>
-          {isLoading && <AdminStatusText>Loading orders...</AdminStatusText>}
-          {error && <AdminStatusText tone="error">{error}</AdminStatusText>}
-          {hasUpdates && (
-            <AdminStatusText>
-              Orders may have changed. Refresh to load the latest orders.
-            </AdminStatusText>
-          )}
-          {!isOnline && (
-            <AdminStatusText tone="error">
-              Offline. Order updates are paused. Displayed orders may be out of
-              date.
-            </AdminStatusText>
-          )}
-
-          {!isLoading &&
-            !error &&
-            (appliedSearch || activeView === 'Kitchen'
-              ? orders.length === 0
-              : !orders.some((order) => order.status === historyState)) && (
-              <AdminStatusText>
-                {appliedSearch
-                  ? 'No matching orders found.'
-                  : activeView === 'Order history' &&
-                      (dateRange.from || dateRange.to)
-                    ? 'No orders match the selected dates.'
-                    : 'No orders yet.'}
-              </AdminStatusText>
-            )}
-        </div>
         <form
           className={classes.OrderSearch}
-          hidden={activeView === 'Kitchen' && !searchOpen && !appliedSearch}
           role="search"
           aria-label="Order search"
           onSubmit={(event) => {
@@ -291,7 +259,7 @@ const AdminOrders = () => {
             });
           }}
         >
-          <label htmlFor="order-number-search">Order number</label>
+          <label htmlFor="order-number-search">Find order</label>
           <div className={classes.SearchControls}>
             <input
               id="order-number-search"
@@ -339,71 +307,77 @@ const AdminOrders = () => {
             </p>
           )}
         </form>
-        <div className={classes.Navigation}>
-          <div
-            className={classes.ViewTabs}
-            role="tablist"
-            aria-label="Order views"
-          >
-            {[
-              'Kitchen',
-              ...SECONDARY_ORDER_GROUPS.map((group) => group.title),
-            ].map((title, index, views) => (
-              <button
-                type="button"
-                role="tab"
-                id={`order-view-${index}`}
-                aria-controls="order-view-panel"
-                aria-selected={activeView === title}
-                tabIndex={activeView === title ? 0 : -1}
-                key={title}
-                onClick={() => setActiveView(title)}
-                onKeyDown={(event) => {
-                  const nextIndex =
-                    event.key === 'ArrowRight'
-                      ? (index + 1) % views.length
-                      : event.key === 'ArrowLeft'
-                        ? (index + views.length - 1) % views.length
-                        : event.key === 'Home'
-                          ? 0
-                          : event.key === 'End'
-                            ? views.length - 1
-                            : null;
-                  if (nextIndex === null) return;
-                  event.preventDefault();
-                  setActiveView(views[nextIndex]);
-                  document.getElementById(`order-view-${nextIndex}`)?.focus();
-                }}
-              >
-                {title}
-              </button>
-            ))}
-          </div>
-          {activeView === 'Kitchen' && (
-            <button
-              className={classes.SearchToggle}
-              type="button"
-              aria-label={
-                searchOpen ? 'Hide order search' : 'Open order search'
-              }
-              aria-expanded={searchOpen || Boolean(appliedSearch)}
-              title={searchOpen ? 'Hide order search' : 'Open order search'}
-              onClick={() => {
-                setSearchOpen(!searchOpen);
-                if (searchOpen) {
-                  setSearchInput('');
-                  setSearchParams((current) => {
-                    current.delete('search');
-                    return current;
-                  });
-                }
-              }}
+        {!appliedSearch && (
+          <div className={classes.Navigation}>
+            <div
+              className={classes.ViewTabs}
+              role="tablist"
+              aria-label="Order views"
             >
-              <FontAwesomeIcon
-                icon={searchOpen ? faXmark : faMagnifyingGlass}
-              />
-            </button>
+              {[
+                'Kitchen',
+                ...SECONDARY_ORDER_GROUPS.map((group) => group.title),
+              ].map((title, index, views) => (
+                <button
+                  type="button"
+                  role="tab"
+                  id={`order-view-${index}`}
+                  aria-controls="order-view-panel"
+                  aria-selected={activeView === title}
+                  tabIndex={activeView === title ? 0 : -1}
+                  key={title}
+                  onClick={() => setActiveView(title)}
+                  onKeyDown={(event) => {
+                    const nextIndex =
+                      event.key === 'ArrowRight'
+                        ? (index + 1) % views.length
+                        : event.key === 'ArrowLeft'
+                          ? (index + views.length - 1) % views.length
+                          : event.key === 'Home'
+                            ? 0
+                            : event.key === 'End'
+                              ? views.length - 1
+                              : null;
+                    if (nextIndex === null) return;
+                    event.preventDefault();
+                    setActiveView(views[nextIndex]);
+                    document.getElementById(`order-view-${nextIndex}`)?.focus();
+                  }}
+                >
+                  {title}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className={classes.Feedback}>
+          {isLoading && <AdminStatusText>Loading orders...</AdminStatusText>}
+          {error && <AdminStatusText tone="error">{error}</AdminStatusText>}
+          {hasUpdates && (
+            <AdminStatusText>
+              Orders may have changed. Refresh to load the latest orders.
+            </AdminStatusText>
           )}
+          {!isOnline && (
+            <AdminStatusText tone="error">
+              Offline. Order updates are paused. Displayed orders may be out of
+              date.
+            </AdminStatusText>
+          )}
+          {!isLoading &&
+            !error &&
+            (appliedSearch || activeView === 'Kitchen'
+              ? orders.length === 0
+              : !orders.some((order) => order.status === historyState)) && (
+              <AdminStatusText>
+                {appliedSearch
+                  ? 'No matching orders found.'
+                  : activeView === 'Order history' &&
+                      (dateRange.from || dateRange.to)
+                    ? 'No orders match the selected dates.'
+                    : 'No orders yet.'}
+              </AdminStatusText>
+            )}
         </div>
         <div
           id="order-view-panel"
@@ -419,8 +393,9 @@ const AdminOrders = () => {
             <section className={classes.RecentSection}>
               <div className={classes.RecentHeader}>
                 <h2 className={classes.RecentTitle}>
-                  Results for #{appliedSearch.toUpperCase()}
+                  Order search: #{appliedSearch.toUpperCase()}
                 </h2>
+                <span className={classes.SearchScope}>All statuses</span>
               </div>
               <div className={classes.RecentGrid}>
                 {orders.map((order) => renderOrderCard(order, true))}
