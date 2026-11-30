@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { MenuItemModel, type MenuItem } from '../src/models/menu-item.model';
 import { OrderModel, type Order } from '../src/models/order.model';
 import { UserModel } from '../src/models/user.model';
+import { pickupNumberRepository } from '../src/repositories/pickup-number.repository';
 
 const TIME_ZONE = 'Australia/Sydney';
 export const DEMO_MONTH_PREFIX = 'demo-month-v1-';
@@ -248,6 +249,39 @@ export const buildDemoDailyOrders = (
   });
 };
 
+export const appendDemoDailyOrders = async (orders: DemoOrder[]) => {
+  if (!orders.length) throw new Error('Daily batch must not be empty');
+  const prefix = orders[0].checkoutIdempotencyKey.replace(/\d{2}$/, '');
+  const dailyFilter = {
+    userId: orders[0].userId,
+    checkoutIdempotencyKey: { $regex: `^${prefix}` },
+  };
+  const pickupDay = await pickupNumberRepository.ensureDay(orders[0].createdAt);
+  return mongoose.connection.transaction(async (session) => {
+    const stored =
+      await OrderModel.countDocuments(dailyFilter).session(session);
+    if (stored > 0) return { inserted: 0, stored, skipped: true };
+    // Build fresh copies on each transaction attempt so rolled-back numbers are never reused locally.
+    const numberedOrders: DemoOrder[] = [];
+    for (const order of orders) {
+      numberedOrders.push(
+        order.payment.status === 'paid'
+          ? {
+              ...order,
+              pickupDay,
+              pickupNumber: await pickupNumberRepository.next(
+                pickupDay,
+                session,
+              ),
+            }
+          : order,
+      );
+    }
+    await OrderModel.insertMany(numberedOrders, { session, timestamps: false });
+    return { inserted: orders.length, stored: orders.length, skipped: false };
+  });
+};
+
 export const seedDemoMonth = async (
   apply: boolean,
   includeKitchen = false,
@@ -324,22 +358,7 @@ export const seedDemoMonth = async (
     };
     if (!apply) return { ...summary, inserted: 0, dryRun: true };
     if (daily) {
-      const prefix = orders[0].checkoutIdempotencyKey.replace(/\d{2}$/, '');
-      const dailyFilter = {
-        userId: customer._id,
-        checkoutIdempotencyKey: { $regex: `^${prefix}` },
-      };
-      const result = await mongoose.connection.transaction(async (session) => {
-        const stored =
-          await OrderModel.countDocuments(dailyFilter).session(session);
-        if (stored > 0) return { inserted: 0, stored, skipped: true };
-        await OrderModel.insertMany(orders, { session, timestamps: false });
-        return {
-          inserted: orders.length,
-          stored: orders.length,
-          skipped: false,
-        };
-      });
+      const result = await appendDemoDailyOrders(orders);
       return { ...summary, ...result, dryRun: false };
     }
     if (replace) {

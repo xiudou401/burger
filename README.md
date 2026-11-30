@@ -278,8 +278,11 @@ Outbox task commit in the same transaction; repeated notifications retain the
 original number. A unique `(pickupDay, pickupNumber)` index prevents collisions.
 Kitchen tickets, order details and confirmation emails display the pickup number
 and day. The original six-character reference remains available for cross-date
-search and support. Historical and synthetic orders without a pickup number
-continue displaying their original reference; no automatic backfill is performed.
+search and support. Daily synthetic batches also allocate numbers from this
+counter for paid orders in the same insertion transaction, without Stripe calls
+or email tasks. Re-running an existing day's batch consumes no extra numbers.
+Historical and previously seeded orders without a pickup number continue
+displaying their original reference; no automatic backfill is performed.
 
 Order confirmation emails use a stable Resend `Idempotency-Key` derived from
 the order ID. Worker retries reuse that key, the original order snapshot, a
