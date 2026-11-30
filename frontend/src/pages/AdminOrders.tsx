@@ -156,6 +156,9 @@ const AdminOrders = () => {
         <div className={classes.OrderTop}>
           <div>
             <div className={classes.OrderMetaLine}>
+              {order.pickupNumber !== undefined && (
+                <strong>Pickup #{order.pickupNumber}</strong>
+              )}
               <Link
                 className={classes.OrderId}
                 to={`/admin/orders/${order.id}`}
@@ -248,7 +251,7 @@ const AdminOrders = () => {
             const search = searchInput.trim().replace(/^#/, '').toLowerCase();
             if (!/^(?:[a-f0-9]{6}|[a-f0-9]{24})$/.test(search)) {
               setSearchError(
-                'Enter a 6-character or full 24-character order number.',
+                'Enter a 6-character or full 24-character order reference.',
               );
               return;
             }
@@ -266,7 +269,7 @@ const AdminOrders = () => {
               type="search"
               value={searchInput}
               maxLength={25}
-              placeholder="#2A094D"
+              placeholder="Reference #2A094D"
               autoComplete="off"
               spellCheck={false}
               aria-invalid={Boolean(searchError)}

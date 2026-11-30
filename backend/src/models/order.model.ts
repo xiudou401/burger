@@ -43,6 +43,8 @@ export interface OrderItem {
 }
 
 export interface Order {
+  pickupNumber?: number;
+  pickupDay?: string;
   userId: Types.ObjectId;
   items: OrderItem[];
   totalCents: number;
@@ -116,6 +118,8 @@ const orderItemSchema = new Schema<OrderItem>(
 
 const orderSchema = new Schema<Order>(
   {
+    pickupNumber: { type: Number, min: 101, validate: Number.isSafeInteger },
+    pickupDay: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
     userId: {
       type: Schema.Types.ObjectId,
       ref: 'User',
@@ -231,6 +235,16 @@ const orderSchema = new Schema<Order>(
 );
 
 orderSchema.index({ userId: 1, createdAt: -1 });
+orderSchema.index(
+  { pickupDay: 1, pickupNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      pickupDay: { $type: 'string' },
+      pickupNumber: { $type: 'number' },
+    },
+  },
+);
 orderSchema.index({ status: 1, createdAt: 1, _id: 1 });
 orderSchema.index(
   { userId: 1, checkoutIdempotencyKey: 1 },

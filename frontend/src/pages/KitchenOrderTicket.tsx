@@ -11,6 +11,16 @@ import classes from './AdminOrders.module.css';
 
 const WAIT_WARNING_MINUTES = 15;
 
+const formatWaitDuration = (minutes: number) => {
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1440) {
+    const remainingMinutes = minutes % 60;
+    return `${Math.floor(minutes / 60)}h${remainingMinutes ? ` ${remainingMinutes}m` : ''}`;
+  }
+  const days = Math.floor(minutes / 1440);
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
+};
+
 interface Props {
   order: Order;
   nextStatuses: OrderStatus[];
@@ -57,7 +67,9 @@ const KitchenOrderTicket = ({
     >
       <div className={classes.TicketHeading}>
         <Link className={classes.TicketId} to={`/admin/orders/${order.id}`}>
-          #{formatOrderShortId(order.id)}
+          {order.pickupNumber !== undefined
+            ? `Pickup #${order.pickupNumber}`
+            : `#${formatOrderShortId(order.id)}`}
         </Link>
         {nextStatuses.includes('cancelled') && (
           <div
@@ -98,6 +110,12 @@ const KitchenOrderTicket = ({
           </div>
         )}
       </div>
+      {order.pickupNumber !== undefined && (
+        <p className={classes.TicketPlaced}>
+          Reference #{formatOrderShortId(order.id)}
+          {order.pickupDay ? ` / ${order.pickupDay}` : ''}
+        </p>
+      )}
       <p className={classes.TicketPlaced}>
         Placed{' '}
         <time
@@ -111,8 +129,12 @@ const KitchenOrderTicket = ({
         className={`${classes.TicketAge} ${longWait ? classes.LongWait : ''}`}
         title="Time since the order was placed"
       >
-        {hasAge ? `${elapsed} min since ordered` : 'Order time unavailable'}
-        {longWait && <strong>Long wait</strong>}
+        {hasAge
+          ? `${formatWaitDuration(elapsed)} since ordered`
+          : 'Order time unavailable'}
+        {longWait && (
+          <strong>{elapsed >= 1440 ? 'Overdue' : 'Long wait'}</strong>
+        )}
       </p>
       <ul className={classes.TicketItems}>
         {order.items.map((item) => (

@@ -118,7 +118,14 @@ const OrderDetails = () => {
                 <p className={classes.Eyebrow}>
                   Order #{formatOrderShortId(order.id)}
                 </p>
-                <h1 className={classes.Title}>Order details</h1>
+                <h1 className={classes.Title}>
+                  {order.pickupNumber !== undefined
+                    ? `Pickup #${order.pickupNumber}`
+                    : 'Order details'}
+                </h1>
+                {order.pickupDay && (
+                  <p className={classes.Meta}>Pickup date: {order.pickupDay}</p>
+                )}
                 <p className={classes.Meta}>
                   {formatMediumDateTime(order.createdAt)}
                 </p>

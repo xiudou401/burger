@@ -50,6 +50,19 @@ test('emphasizes age and fulfillment action without showing kitchen prices', () 
   expect(props.onAdvance).toHaveBeenCalledWith('completed');
 });
 
+test('prioritizes the pickup number while preserving reference and day for older tickets', () => {
+  renderTicket({
+    order: { ...order, pickupNumber: 102, pickupDay: '2026-11-10' },
+  });
+  expect(screen.getByRole('link', { name: 'Pickup #102' })).toHaveAttribute(
+    'href',
+    `/admin/orders/${order.id}`,
+  );
+  expect(
+    screen.getByText('Reference #123456 / 2026-11-10'),
+  ).toBeInTheDocument();
+});
+
 test('renders the original placement timestamp and includes a date for overnight tickets', () => {
   const { container, rerender, props } = renderTicket();
   expect(container.querySelector('time')).toHaveAttribute(
@@ -67,6 +80,51 @@ test('renders the original placement timestamp and includes a date for overnight
     </MemoryRouter>,
   );
   expect(container.querySelector('time')?.textContent).toContain('2026');
+});
+
+test.each([
+  [0, '0 min'],
+  [59, '59 min'],
+  [60, '1h'],
+  [80, '1h 20m'],
+  [120, '2h'],
+  [1439, '23h 59m'],
+  [1440, '1 day'],
+  [2880, '2 days'],
+  [257387, '178 days'],
+])('formats %i elapsed minutes as %s', (minutes, expected) => {
+  renderTicket({
+    order: {
+      ...order,
+      createdAt: new Date(now - minutes * 60_000).toISOString(),
+    },
+  });
+  expect(screen.getByText(`${expected} since ordered`)).toBeInTheDocument();
+  if (minutes >= 1440) {
+    expect(screen.getByText('Overdue')).toBeInTheDocument();
+    expect(screen.queryByText('Long wait')).not.toBeInTheDocument();
+  } else if (minutes >= 15)
+    expect(screen.getByText('Long wait')).toBeInTheDocument();
+  else expect(screen.queryByText('Long wait')).not.toBeInTheDocument();
+});
+
+test('handles invalid and future placement times without displaying invalid durations', () => {
+  const { rerender, props } = renderTicket({
+    order: { ...order, createdAt: 'invalid' },
+  });
+  expect(screen.getAllByText('Order time unavailable').length).toBeGreaterThan(
+    0,
+  );
+  expect(screen.queryByText('Overdue')).not.toBeInTheDocument();
+  rerender(
+    <MemoryRouter>
+      <KitchenOrderTicket
+        {...props}
+        order={{ ...order, createdAt: new Date(now + 60_000).toISOString() }}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText('0 min since ordered')).toBeInTheDocument();
 });
 
 test('only disables the ticket that is submitting or offline', () => {

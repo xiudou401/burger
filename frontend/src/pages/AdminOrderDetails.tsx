@@ -54,7 +54,14 @@ const AdminOrderDetails = () => {
               <p className={classes.Eyebrow}>
                 Order #{formatOrderShortId(order.id)}
               </p>
-              <h2 className={classes.Title}>Order summary</h2>
+              <h2 className={classes.Title}>
+                {order.pickupNumber !== undefined
+                  ? `Pickup #${order.pickupNumber}`
+                  : 'Order summary'}
+              </h2>
+              {order.pickupDay && (
+                <p className={classes.Meta}>Pickup date: {order.pickupDay}</p>
+              )}
               <p className={classes.Meta}>
                 {formatOrderDateTime(order.createdAt)}
               </p>

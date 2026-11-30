@@ -55,6 +55,9 @@ const RecentOrdersCard = ({
             >
               <div>
                 <div className={classes.OrderMeta}>
+                  {order.pickupNumber !== undefined && (
+                    <strong>Pickup #{order.pickupNumber}</strong>
+                  )}
                   <span>{formatShortDateTime(order.createdAt)}</span>
                   <ProfileStatusBadge
                     variant={getOrderStatusVariant(order.status)}

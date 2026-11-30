@@ -26,6 +26,8 @@ export interface PublicOrderItem {
 
 export interface PublicOrder {
   id: string;
+  pickupNumber?: number;
+  pickupDay?: string;
   items: PublicOrderItem[];
   totalCents: number;
   menuVersion: number;
@@ -67,6 +69,8 @@ interface OrderItemSnapshotInput {
 
 export const toPublicOrder = (order: {
   _id: unknown;
+  pickupNumber?: number;
+  pickupDay?: string;
   items: OrderItemSnapshotInput[];
   totalCents: number;
   menuVersion: number;
@@ -89,6 +93,9 @@ export const toPublicOrder = (order: {
   updatedAt: Date;
 }): PublicOrder => ({
   id: String(order._id),
+  ...(order.pickupNumber !== undefined
+    ? { pickupNumber: order.pickupNumber, pickupDay: order.pickupDay }
+    : {}),
   items: order.items.map((item) => {
     const menuItemId = String(item.menuItemId);
     const name = item.nameAtPurchase ?? item.name ?? '';
@@ -141,6 +148,9 @@ export const sendOrderConfirmationIfPossible = async (
     await sendOrderConfirmationEmail({
       email: user.email,
       orderId: order.id,
+      ...(order.pickupNumber !== undefined
+        ? { pickupNumber: order.pickupNumber, pickupDay: order.pickupDay }
+        : {}),
       createdAt: order.createdAt,
       status: 'confirmed',
       items: order.items,

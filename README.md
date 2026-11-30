@@ -271,6 +271,16 @@ A persistent retry marker also keeps interrupted reconciliation eligible.
 This worker only runs while the backend process is running;
 it supplements Webhooks rather than replacing them.
 
+New payable Stripe orders receive a persisted pickup number when payment is
+confirmed. Numbers start at 101 for each Sydney calendar payment day and keep
+increasing without wrapping at 999. Counter increments, the paid order and its
+Outbox task commit in the same transaction; repeated notifications retain the
+original number. A unique `(pickupDay, pickupNumber)` index prevents collisions.
+Kitchen tickets, order details and confirmation emails display the pickup number
+and day. The original six-character reference remains available for cross-date
+search and support. Historical and synthetic orders without a pickup number
+continue displaying their original reference; no automatic backfill is performed.
+
 Order confirmation emails use a stable Resend `Idempotency-Key` derived from
 the order ID. Worker retries reuse that key, the original order snapshot, a
 fixed confirmation status, and an explicit Sydney timestamp. This reduces

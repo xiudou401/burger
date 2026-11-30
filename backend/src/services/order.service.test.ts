@@ -18,6 +18,11 @@ import { listAdminOrders, updateOrderStatus } from './order.service';
 import { getPermissionsForRole } from '../types/permissions';
 import { recoverCheckoutSession } from './checkout-order.service';
 import mongoose from 'mongoose';
+import { pickupNumberRepository } from '../repositories/pickup-number.repository';
+
+jest.mock('../repositories/pickup-number.repository', () => ({
+  pickupNumberRepository: { ensureDay: jest.fn(), next: jest.fn() },
+}));
 
 const mockCreateSession = jest.fn();
 const mockRetrieveSession = jest.fn();
@@ -70,6 +75,7 @@ jest.mock('../repositories/order.repository', () => ({
     markCheckoutSessionCreationFailedIfClaimed: jest.fn(),
     markCheckoutSessionCreationUnknownIfClaimed: jest.fn(),
     markStripeCheckoutPaidIfPending: jest.fn(),
+    setPickupNumber: jest.fn(),
     flagStripePaymentForReview: jest.fn(),
     flagStripeCheckoutForReview: jest.fn(),
     clearCancelledCheckoutReviewIfClosed: jest.fn(),
@@ -163,6 +169,11 @@ describe('order service', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest
+      .mocked(pickupNumberRepository.ensureDay)
+      .mockResolvedValue('2026-01-01');
+    jest.mocked(pickupNumberRepository.next).mockResolvedValue(101);
+    jest.mocked(orderRepository.setPickupNumber).mockResolvedValue(undefined);
     jest
       .spyOn(mongoose.connection, 'transaction')
       .mockImplementation(async (work) => work(dbSession));

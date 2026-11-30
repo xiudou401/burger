@@ -12,6 +12,7 @@ import { emitCurrentAnalyticsAlerts } from './admin-alert.service';
 import { appLogger } from '../utils/logger';
 import { enqueueOrderPaidSideEffects } from './outbox.service';
 import mongoose from 'mongoose';
+import { pickupNumberRepository } from '../repositories/pickup-number.repository';
 
 const HISTORICAL_TEST_CHECKOUT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -124,6 +125,9 @@ export const markStripeCheckoutPaid = async (
     session.livemode === false &&
     typeof session.created === 'number' &&
     session.created * 1000 <= Date.now() - HISTORICAL_TEST_CHECKOUT_AGE_MS;
+  const pickupDay = archiveTestCheckout
+    ? undefined
+    : await pickupNumberRepository.ensureDay(paidAt);
   const paidOrder = await mongoose.connection.transaction(
     async (dbSession) => {
       const updatedOrder =
@@ -135,6 +139,20 @@ export const markStripeCheckoutPaid = async (
           dbSession,
         );
       if (updatedOrder && !archiveTestCheckout) {
+        if (updatedOrder.pickupNumber === undefined) {
+          const pickupNumber = await pickupNumberRepository.next(
+            pickupDay!,
+            dbSession,
+          );
+          await orderRepository.setPickupNumber(
+            String(updatedOrder._id),
+            pickupDay!,
+            pickupNumber,
+            dbSession,
+          );
+          updatedOrder.pickupNumber = pickupNumber;
+          updatedOrder.pickupDay = pickupDay;
+        }
         await enqueueOrderPaidSideEffects(updatedOrder, dbSession);
       }
       return updatedOrder;

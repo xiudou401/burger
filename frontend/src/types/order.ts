@@ -9,6 +9,8 @@ export interface OrderItem {
 
 export interface Order {
   id: string;
+  pickupNumber?: number;
+  pickupDay?: string;
   items: OrderItem[];
   totalCents: number;
   menuVersion: number;
