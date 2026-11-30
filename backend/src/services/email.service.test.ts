@@ -28,6 +28,21 @@ describe('email provider idempotency', () => {
     global.fetch = originalFetch;
   });
 
+  test('includes the pickup number and day while keeping the original order reference', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true });
+    await sendOrderConfirmationEmail({
+      ...confirmation,
+      pickupNumber: 102,
+      pickupDay: '2026-12-01',
+    });
+    const body = JSON.parse(
+      String(jest.mocked(global.fetch).mock.calls[0][1]?.body),
+    );
+    expect(body.html).toContain('Pickup #102');
+    expect(body.html).toContain('2026-12-01');
+    expect(body.html).toContain('#439011');
+  });
+
   test('retries an accepted confirmation with the same provider key and body', async () => {
     const accepted = new Set<string>();
     const bodies: string[] = [];

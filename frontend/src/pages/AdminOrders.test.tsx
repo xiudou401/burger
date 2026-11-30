@@ -291,6 +291,7 @@ test('separates awaiting payment and past orders from the kitchen lanes', () => 
   });
   const past = screen.getByRole('region', { name: 'Order history results' });
   expect(within(past).getByText('completed meal')).toBeInTheDocument();
+  expect(within(past).queryByText(/since ordered/)).not.toBeInTheDocument();
   expect(within(past).queryByText('cancelled meal')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Order status'), {
     target: { value: 'cancelled' },

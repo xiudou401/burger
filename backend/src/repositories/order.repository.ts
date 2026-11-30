@@ -640,6 +640,25 @@ export const orderRepository = {
     }).exec();
   },
 
+  async setPickupNumber(
+    orderId: string,
+    pickupDay: string,
+    pickupNumber: number,
+    session: ClientSession,
+  ) {
+    const result = await OrderModel.updateOne(
+      {
+        _id: toObjectId(orderId),
+        'payment.status': 'paid',
+        pickupNumber: { $exists: false },
+      },
+      { $set: { pickupDay, pickupNumber } },
+      { session, runValidators: true },
+    ).exec();
+    if (result.modifiedCount !== 1)
+      throw new Error('Could not assign pickup number');
+  },
+
   markStripeCheckoutPaidIfPending(
     orderId: string,
     sessionId: string,

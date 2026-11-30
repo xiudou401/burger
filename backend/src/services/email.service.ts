@@ -17,6 +17,8 @@ interface OrderConfirmationItem {
 interface OrderConfirmationParams {
   email: string;
   orderId: string;
+  pickupNumber?: number;
+  pickupDay?: string;
   createdAt: Date;
   status: string;
   items: OrderConfirmationItem[];
@@ -150,6 +152,8 @@ export const sendWelcomeEmail = async ({
 export const sendOrderConfirmationEmail = async ({
   email,
   orderId,
+  pickupNumber,
+  pickupDay,
   createdAt,
   status,
   items,
@@ -183,6 +187,7 @@ export const sendOrderConfirmationEmail = async ({
     html: `
       <div style="font-family:Arial,sans-serif;line-height:1.5;color:#292929">
         <h1>Order confirmed</h1>
+        ${pickupNumber !== undefined ? `<h2>Pickup #${pickupNumber}</h2><p>Pickup date: ${escapeHtml(pickupDay ?? '')}</p>` : ''}
         <p>Thanks for your order. We have saved the Sydney pickup or delivery details below for your records.</p>
         <p><strong>Order:</strong> #${orderNumber}</p>
         <p><strong>Placed:</strong> ${createdAt.toLocaleString('en-AU', { timeZone: 'Australia/Sydney' })}</p>
