@@ -12,33 +12,23 @@
   max-width: 480px;
   font-size: 16px;
 }
-.OrderSearch[hidden] {
-  display: none;
-}
 .OrdersWorkspace {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 16px;
 }
 .Feedback {
   grid-column: 1 / -1;
-  grid-row: 3;
 }
 .Feedback:empty {
   display: none;
-}
-.OrdersWorkspace > .OrderSearch,
-.OrdersWorkspace .HistoryState,
-.OrdersWorkspace .HistoryDates {
-  grid-row: 2;
 }
 .OrdersWorkspace > [id='order-view-panel'] {
   display: contents;
 }
 .Navigation {
   grid-column: 1 / -1;
-  grid-row: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -48,23 +38,25 @@
   margin: 0;
   border: 0;
 }
-.SearchToggle {
-  width: 44px;
-  height: 44px;
-  border: 0;
-  background: transparent;
-  color: #292929;
-  cursor: pointer;
-}
-.SearchToggle:focus-visible {
-  outline: 2px solid #bd0017;
-}
 .OrdersWorkspace > .OrderSearch {
+  grid-column: 1 / -1;
   margin: 0;
   width: 100%;
   max-width: 480px;
 }
+.SearchScope {
+  color: #625747;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.RecentHeader {
+  flex-wrap: wrap;
+}
+.RecentTitle {
+  overflow-wrap: anywhere;
+}
 .OrdersWorkspace .HistoryState {
+  max-width: 240px;
   display: grid;
   gap: 8px;
   margin: 0;
@@ -383,13 +375,6 @@
 }
 
 @media (max-width: 980px) {
-  .Feedback {
-    grid-row: 4;
-  }
-  .OrdersWorkspace .HistoryState,
-  .OrdersWorkspace .HistoryDates {
-    grid-row: 3;
-  }
   .OrdersWorkspace {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }

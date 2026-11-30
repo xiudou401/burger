@@ -81,9 +81,8 @@ test('searches all statuses by order number and clears back to the original view
     makeOrder('cancelled'),
     makeOrder('pending_payment'),
   ]);
-  expect(screen.getByLabelText('Order number')).not.toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Open order search' }));
-  fireEvent.change(screen.getByLabelText('Order number'), {
+  expect(screen.getByLabelText('Find order')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Find order'), {
     target: { value: '#2A094D' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Search orders' }));
@@ -91,6 +90,8 @@ test('searches all statuses by order number and clears back to the original view
     search: '2a094d',
   });
   const results = screen.getByRole('region', { name: 'Order search results' });
+  expect(within(results).getByText('All statuses')).toBeVisible();
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   expect(within(results).getByText('confirmed meal')).toBeInTheDocument();
   expect(within(results).getByText('cancelled meal')).toBeInTheDocument();
   expect(within(results).getByText('pending_payment meal')).toBeInTheDocument();
@@ -103,13 +104,49 @@ test('searches all statuses by order number and clears back to the original view
 
 test('rejects invalid order searches before sending them to the backend', () => {
   renderOrders([]);
-  fireEvent.click(screen.getByRole('button', { name: 'Open order search' }));
-  fireEvent.change(screen.getByLabelText('Order number'), {
+  fireEvent.change(screen.getByLabelText('Find order'), {
     target: { value: '.*' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Search orders' }));
   expect(screen.getByRole('alert')).toHaveTextContent('Enter a 6-character');
   expect(useAdminOrdersPage).toHaveBeenLastCalledWith('kitchen', {});
+});
+
+test('search is outside history and clearing it restores status and date filters', () => {
+  renderOrders(
+    [makeOrder('preparing'), makeOrder('cancelled')],
+    false,
+    '/admin/orders?view=past&state=cancelled&from=2026-01-01&through=2026-01-02',
+  );
+  const searchForm = screen.getByRole('search', { name: 'Order search' });
+  const historyPanel = screen.getByRole('tabpanel');
+  expect(historyPanel).not.toContainElement(searchForm);
+  fireEvent.change(screen.getByLabelText('Find order'), {
+    target: { value: '#ABCDEF' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Search orders' }));
+  expect(useAdminOrdersPage).toHaveBeenLastCalledWith('all', {
+    search: 'abcdef',
+  });
+  const results = screen.getByRole('region', { name: 'Order search results' });
+  expect(within(results).getByText('preparing meal')).toBeVisible();
+  expect(within(results).getByText('All statuses')).toBeVisible();
+  expect(
+    screen.queryByRole('tab', { name: 'Order history' }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Order status')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear order search' }));
+  expect(screen.getByRole('tab', { name: 'Order history' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(screen.getByLabelText('Order status')).toHaveValue('cancelled');
+  expect(screen.getByLabelText('From date')).toHaveValue('2026-01-01');
+  expect(screen.getByLabelText('To date')).toHaveValue('2026-01-02');
+  expect(useAdminOrdersPage).toHaveBeenLastCalledWith(
+    'cancelled',
+    orderDateRange('2026-01-01', '2026-01-02'),
+  );
 });
 
 test('restores the history view and applied dates from the URL', () => {
@@ -160,6 +197,8 @@ test('keeps order-number search independent of history dates', () => {
   expect(useAdminOrdersPage).toHaveBeenLastCalledWith('all', {
     search: 'abcdef',
   });
+  expect(screen.queryByLabelText('Order status')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('From date')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Clear order search' }));
   expect(useAdminOrdersPage).toHaveBeenLastCalledWith('completed', {
     from: '2025-12-31T13:00:00.000Z',

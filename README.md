@@ -167,7 +167,8 @@ Staff Kitchen Board -> status update -> Express -> MongoDB -> customer/admin eve
 - **Order search:** accepts the six-character displayed order number or a full
   24-character order ID. Searches cover all statuses and dates, independently
   of the history filters. Clearing search restores the selected view and date
-  range. Kitchen search stays collapsed until opened.
+  range. The shared Find order field sits above Kitchen and Order history;
+  submitted searches show a separate all-status results view.
 - **Payment review:** awaiting-payment records remain outside the kitchen
   queues. Payment warnings surface records needing investigation rather than
   treating every old unpaid order as safe to cancel.
