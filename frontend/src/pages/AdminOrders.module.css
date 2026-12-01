@@ -520,6 +520,7 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 44px;
+  margin-bottom: 12px;
 }
 .TicketId {
   font-size: 21px;
@@ -535,13 +536,19 @@
   outline-offset: 2px;
 }
 .TicketAge {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 6px 0 16px;
+  flex: 0 0 auto;
+  max-width: 110px;
+  margin-left: auto;
+  text-align: right;
   font-size: 14px;
   line-height: 1.5;
   color: #635c50;
+}
+.KitchenTicket > .TicketPlaced {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
 }
 .LongWait {
   color: #91430c;

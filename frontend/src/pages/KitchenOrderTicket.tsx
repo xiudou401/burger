@@ -5,8 +5,7 @@ import { faEllipsisVertical } from '@fortawesome/free-solid-svg-icons';
 import AdminButton from '../components/Admin/AdminButton';
 import type { Order, OrderStatus } from '../types/order';
 import { formatOrderShortId, getOrderActionLabel } from '../utils/order';
-import { formatKitchenPlacedAt } from '../utils/order-date';
-import { formatOrderDateTime } from '../utils/order-date';
+import { formatOrderDateTime, orderDayKey } from '../utils/order-date';
 import classes from './AdminOrders.module.css';
 
 const WAIT_WARNING_MINUTES = 15;
@@ -50,6 +49,10 @@ const KitchenOrderTicket = ({
   );
   const hasAge = Number.isFinite(elapsed);
   const longWait = hasAge && elapsed >= WAIT_WARNING_MINUTES;
+  const ticketDay = order.pickupDay ?? orderDayKey(order.createdAt);
+  const today = orderDayKey(now);
+  const showDate = Boolean(ticketDay && ticketDay !== today);
+  const overdue = Boolean(ticketDay && today && ticketDay < today);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -68,9 +71,20 @@ const KitchenOrderTicket = ({
       <div className={classes.TicketHeading}>
         <Link className={classes.TicketId} to={`/admin/orders/${order.id}`}>
           {order.pickupNumber !== undefined
-            ? `Pickup #${order.pickupNumber}`
+            ? `#${order.pickupNumber}`
             : `#${formatOrderShortId(order.id)}`}
         </Link>
+        <span
+          className={`${classes.TicketAge} ${longWait ? classes.LongWait : ''}`}
+          aria-label={
+            hasAge
+              ? `${formatWaitDuration(elapsed)} since ordered`
+              : 'Order time unavailable'
+          }
+          title={`Placed ${formatOrderDateTime(order.createdAt)}${longWait ? ' / Long wait' : ''}`}
+        >
+          {hasAge ? formatWaitDuration(elapsed) : 'Time unavailable'}
+        </span>
         {nextStatuses.includes('cancelled') && (
           <div
             ref={menuRef}
@@ -110,32 +124,12 @@ const KitchenOrderTicket = ({
           </div>
         )}
       </div>
-      {order.pickupNumber !== undefined && (
+      {showDate && (
         <p className={classes.TicketPlaced}>
-          Reference #{formatOrderShortId(order.id)}
-          {order.pickupDay ? ` / ${order.pickupDay}` : ''}
+          <time dateTime={ticketDay!}>{ticketDay}</time>
+          {overdue && <strong className={classes.LongWait}>Overdue</strong>}
         </p>
       )}
-      <p className={classes.TicketPlaced}>
-        Placed{' '}
-        <time
-          dateTime={hasAge ? order.createdAt : undefined}
-          title={formatOrderDateTime(order.createdAt)}
-        >
-          {formatKitchenPlacedAt(order.createdAt, now)}
-        </time>
-      </p>
-      <p
-        className={`${classes.TicketAge} ${longWait ? classes.LongWait : ''}`}
-        title="Time since the order was placed"
-      >
-        {hasAge
-          ? `${formatWaitDuration(elapsed)} since ordered`
-          : 'Order time unavailable'}
-        {longWait && (
-          <strong>{elapsed >= 1440 ? 'Overdue' : 'Long wait'}</strong>
-        )}
-      </p>
       <ul className={classes.TicketItems}>
         {order.items.map((item) => (
           <li key={item.menuItemId}>
