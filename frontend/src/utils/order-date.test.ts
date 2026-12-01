@@ -1,5 +1,4 @@
 import {
-  formatKitchenPlacedAt,
   formatOrderDay,
   orderDateRange,
   orderDayKey,
@@ -11,19 +10,6 @@ const sydneyDate = (year: number, month: number, day: number, hour = 0) =>
   new TZDate(year, month, day, hour, 'Australia/Sydney');
 
 const now = sydneyDate(2026, 10, 10, 12).getTime();
-
-test('shows kitchen clock times today, and dates for orders from another day or year', () => {
-  expect(
-    formatKitchenPlacedAt(sydneyDate(2026, 10, 10, 11).toISOString(), now),
-  ).not.toContain('2026');
-  expect(
-    formatKitchenPlacedAt(sydneyDate(2026, 10, 9, 23).toISOString(), now),
-  ).toContain('2026');
-  expect(
-    formatKitchenPlacedAt(sydneyDate(2025, 10, 10, 11).toISOString(), now),
-  ).toContain('2025');
-  expect(formatKitchenPlacedAt('invalid', now)).toBe('Order time unavailable');
-});
 
 test('groups days by the Sydney calendar without confusing matching dates in different years', () => {
   expect(formatOrderDay(sydneyDate(2026, 10, 10).toISOString(), now)).toMatch(

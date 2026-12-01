@@ -2,10 +2,6 @@ import { TZDate } from '@date-fns/tz';
 
 export const ORDER_TIME_ZONE = 'Australia/Sydney';
 
-const timeFormatter = new Intl.DateTimeFormat(undefined, {
-  timeZone: ORDER_TIME_ZONE,
-  timeStyle: 'short',
-});
 const dayFormatter = new Intl.DateTimeFormat(undefined, {
   timeZone: ORDER_TIME_ZONE,
   dateStyle: 'medium',
@@ -34,14 +30,6 @@ export const orderDayKey = (value: string | number | Date): string | null => {
   );
   if (Number.isNaN(date.getTime())) return null;
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-};
-
-export const formatKitchenPlacedAt = (value: string, now: number): string => {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Order time unavailable';
-  return orderDayKey(date) === orderDayKey(now)
-    ? timeFormatter.format(date)
-    : formatOrderDateTime(date);
 };
 
 export const formatOrderDay = (value: string, now: number): string => {
