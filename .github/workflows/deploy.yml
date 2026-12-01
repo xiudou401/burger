@@ -37,7 +37,6 @@ env:
   ECR_REPOSITORY: burger-club-api
   FRONTEND_BUCKET: ${{ vars.FRONTEND_BUCKET }}
   IMAGE_TAG: ${{ github.event.workflow_run.head_sha || github.sha }}
-  DEPLOY_TARGET: ${{ github.event_name == 'workflow_run' && 'both' || inputs.target }}
 
 jobs:
   release:
@@ -52,6 +51,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.check.outputs.deploy }}
+      frontend: ${{ steps.targets.outputs.frontend }}
+      backend: ${{ steps.targets.outputs.backend }}
     steps:
       - name: Verify CI and skip superseded automatic releases
         id: check
@@ -76,16 +77,119 @@ jobs:
           fi
           echo "deploy=true" >> "$GITHUB_OUTPUT"
 
-  deploy:
-    name: Deploy AWS
+      - name: Checkout release commit for change detection
+        if: steps.check.outputs.deploy == 'true'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.IMAGE_TAG }}
+
+      - name: Setup release planner
+        if: steps.check.outputs.deploy == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Select targets from their last successful deployments
+        if: steps.check.outputs.deploy == 'true'
+        id: targets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TARGET: ${{ inputs.target }}
+        run: node .github/scripts/deployment-targets.mjs
+
+  backend:
+    name: Deploy AWS backend
     needs: release
-    if: needs.release.outputs.deploy == 'true'
+    if: needs.release.outputs.deploy == 'true' && needs.release.outputs.backend == 'true'
     runs-on: ubuntu-latest
     environment: production
     permissions:
       contents: read
       id-token: write
 
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.IMAGE_TAG }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.1.0
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+          role-session-name: burger-club-${{ github.run_id }}
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Apply ECR lifecycle policy
+        run: |
+          aws ecr put-lifecycle-policy \
+            --repository-name "${ECR_REPOSITORY}" \
+            --lifecycle-policy-text file://infrastructure/aws/ecr-lifecycle-policy.json
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:sha-${{ env.IMAGE_TAG }}
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Download current ECS task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "${ECS_TASK_DEFINITION}" \
+            --query taskDefinition \
+            > task-definition.json
+
+      - name: Render backend image in task definition
+        id: render-task-definition
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ env.ECS_CONTAINER_NAME }}
+          image: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:sha-${{ env.IMAGE_TAG }}
+
+      - name: Deploy ECS task definition
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render-task-definition.outputs.task-definition }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          service: ${{ env.ECS_SERVICE }}
+          wait-for-service-stability: true
+
+      - name: Record deployed backend commit
+        run: printf '%s\n' "$IMAGE_TAG" > deployed-sha.txt
+
+      - name: Save backend deployment baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-backend-${{ env.IMAGE_TAG }}
+          path: deployed-sha.txt
+          retention-days: 90
+          overwrite: true
+
+  frontend:
+    name: Deploy AWS frontend
+    needs: release
+    if: needs.release.outputs.deploy == 'true' && needs.release.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout release commit
         uses: actions/checkout@v6
@@ -107,81 +211,31 @@ jobs:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
-          role-session-name: burger-club-${{ github.run_id }}
-
-      - name: Setup Docker Buildx
-        if: ${{ env.DEPLOY_TARGET == 'backend' || env.DEPLOY_TARGET == 'both' }}
-        uses: docker/setup-buildx-action@v3
-
-      - name: Login to Amazon ECR
-        if: ${{ env.DEPLOY_TARGET == 'backend' || env.DEPLOY_TARGET == 'both' }}
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Apply ECR lifecycle policy
-        if: ${{ env.DEPLOY_TARGET == 'backend' || env.DEPLOY_TARGET == 'both' }}
-        run: |
-          aws ecr put-lifecycle-policy \
-            --repository-name "${ECR_REPOSITORY}" \
-            --lifecycle-policy-text file://infrastructure/aws/ecr-lifecycle-policy.json
-
-      - name: Build and push backend image
-        if: ${{ env.DEPLOY_TARGET == 'backend' || env.DEPLOY_TARGET == 'both' }}
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: backend/Dockerfile
-          platforms: linux/arm64
-          push: true
-          tags: |
-            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:sha-${{ env.IMAGE_TAG }}
-            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Download current ECS task definition
-        if: ${{ env.DEPLOY_TARGET == 'backend' || env.DEPLOY_TARGET == 'both' }}
-        run: |
-          aws ecs describe-task-definition \
-            --task-definition "${ECS_TASK_DEFINITION}" \
-            --query taskDefinition \
-            > task-definition.json
-
-      - name: Render backend image in task definition
-        if: ${{ env.DEPLOY_TARGET == 'backend' || env.DEPLOY_TARGET == 'both' }}
-        id: render-task-definition
-        uses: aws-actions/amazon-ecs-render-task-definition@v1
-        with:
-          task-definition: task-definition.json
-          container-name: ${{ env.ECS_CONTAINER_NAME }}
-          image: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:sha-${{ env.IMAGE_TAG }}
-
-      - name: Deploy ECS task definition
-        if: ${{ env.DEPLOY_TARGET == 'backend' || env.DEPLOY_TARGET == 'both' }}
-        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
-        with:
-          task-definition: ${{ steps.render-task-definition.outputs.task-definition }}
-          cluster: ${{ env.ECS_CLUSTER }}
-          service: ${{ env.ECS_SERVICE }}
-          wait-for-service-stability: true
+          role-session-name: burger-club-frontend-${{ github.run_id }}
 
       - name: Build frontend
-        if: ${{ env.DEPLOY_TARGET == 'frontend' || env.DEPLOY_TARGET == 'both' }}
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
         run: |
-          npm --prefix shared ci
-          npm --prefix shared run build
           npm --prefix frontend ci
           npm --prefix frontend run build
 
       - name: Upload frontend to S3
-        if: ${{ env.DEPLOY_TARGET == 'frontend' || env.DEPLOY_TARGET == 'both' }}
         run: aws s3 sync frontend/dist/ "s3://${FRONTEND_BUCKET}" --delete
 
       - name: Invalidate CloudFront cache
-        if: ${{ env.DEPLOY_TARGET == 'frontend' || env.DEPLOY_TARGET == 'both' }}
         run: |
           aws cloudfront create-invalidation \
             --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
             --paths "/*"
+
+      - name: Record deployed frontend commit
+        run: printf '%s\n' "$IMAGE_TAG" > deployed-sha.txt
+
+      - name: Save frontend deployment baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-frontend-${{ env.IMAGE_TAG }}
+          path: deployed-sha.txt
+          retention-days: 90
+          overwrite: true

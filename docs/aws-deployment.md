@@ -347,15 +347,31 @@ without interrupting a running deployment. It can also be run manually from
 `main` on the Actions page, selecting frontend, backend or both; the selected
 commit must already have passed push CI.
 
-The workflow:
+Automatic releases compare each target with its own successful deployment
+marker, not merely the previous Git commit or the last green overall workflow.
+Each target writes an `aws-frontend-<sha>` or `aws-backend-<sha>` artifact only
+after its AWS deployment steps succeed. These markers expire after 90 days;
+history lookup is bounded to recent runs/artifacts and missing or unreadable
+history falls back to deploying the affected target conservatively. The first
+release after this change deploys both targets to establish those baselines.
 
-1. Authenticates to AWS through GitHub OIDC with short-lived credentials.
-2. Builds an ARM64 backend image tagged with the tested Git commit SHA.
-3. Pushes both the immutable SHA tag and `latest` to ECR.
-4. Registers a new ECS task definition revision, updates the ECS service and
-   waits for service stability.
-5. Builds the frontend, syncs it to S3, and invalidates CloudFront. If backend
-   deployment fails, frontend publication does not proceed.
+Frontend changes deploy only the frontend, backend changes deploy only the
+backend, and shared/infrastructure/deployment configuration changes deploy both.
+Docs and test-only changes skip deployment when baselines exist. Deleted and
+renamed files are included. Manual runs still force the selected target.
+
+After the common release gate, the two jobs run independently in parallel:
+
+- Backend authenticates through GitHub OIDC, builds the ARM64 image, pushes SHA
+  and `latest` tags to ECR, and updates ECS while waiting for service stability.
+- Frontend authenticates through GitHub OIDC, installs dependencies, builds
+  Vite (its prebuild builds shared once), syncs S3 and invalidates CloudFront.
+
+A frontend-only release no longer waits for ECS. If one job fails, the other
+may already have deployed successfully; each target's marker is tracked
+separately so later changes do not accidentally skip a failed deployment.
+This is not an atomic cross-service release, so API changes must remain
+compatible while old and new versions overlap.
 
 The IAM role trusts only the `production` GitHub environment in this
 repository. Its trust and deployment policies are versioned under
