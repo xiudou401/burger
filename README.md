@@ -534,10 +534,14 @@ in [`docs/aws-deployment.md`](docs/aws-deployment.md), with the frontend
 to S3 + CloudFront and the backend to ECS Fargate through ECR and an Application
 Load Balancer.
 
-The `Deploy AWS` GitHub Actions workflow automatically deploys both services
+The `Deploy AWS` GitHub Actions workflow automatically selects changed services
 after the push-triggered `CI` workflow succeeds on the latest `main` commit.
-It deploys that tested commit, waits for ECS stability, then publishes the
-frontend. Failed CI and superseded automatic releases do not deploy.
+It compares each service with its own last recorded deployed commit. Frontend
+and backend jobs run independently in parallel; only backend deployment waits
+for ECS stability. Shared changes deploy both services. Documentation/test-only
+changes skip deployment when both baselines are available. Failed CI and
+superseded automatic releases do not deploy. Missing or expired deployment
+records conservatively trigger deployment, including the first optimized run.
 The manual entry point on `main` still supports `frontend` (default), `backend`,
 or `both`, and requires successful CI for the selected commit.
 Frontend deployment uploads `frontend/dist` to S3 and
