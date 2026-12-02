@@ -1,0 +1,37 @@
+# Backend pause recovery notes
+
+Recorded on 2026-12-03 (Australia/Sydney). No database or secret values are stored here.
+
+Verified pause outcome: ECS desired/running/pending counts are all zero; ALB is absent; its managed Elastic IP addresses have been released automatically; GitHub `deploy.yml` is `disabled_manually`. Target group, ECS service, CloudFront and persistent data remain preserved.
+
+## Resources to preserve
+
+- Region: `ap-southeast-2`; account: `654654367739`.
+- ECS cluster/service: `burger-club-cluster` / `burger-club-api-service`.
+- Task definition before pause: `burger-club-api:137`; desired count: `1`.
+- Target group: `arn:aws:elasticloadbalancing:ap-southeast-2:654654367739:targetgroup/burger-club-api-tg/9c44da4b473b656f`.
+- Container: `burger-club-api`, port `5001`.
+- ALB name: `burger-club-alb`, internet-facing, IPv4, application.
+- VPC: `vpc-0d194471121b99d62`; ALB security group: `sg-0dbafda106ccc9ca5`.
+- ALB subnets: `subnet-06dbcdc151aa97f15`, `subnet-09d59526c86dbfd18`, `subnet-0d0b42244e24fef3c`.
+- Listener: HTTP port 80, default forward to the preserved target group; no extra listener rules.
+- ALB idle timeout: 60 seconds; other attributes were defaults, deletion protection disabled.
+- ECS security group: `sg-0e94c5aba6ef8d6dc`; public IP enabled; same three subnets.
+- No ECS application autoscaling targets were present.
+- Frontend/API CloudFront distribution: `E2NJO3MTM48Z0J`.
+- API origin ID: `burger-club-api-alb-origin`; protocol: `http-only`, port 80.
+- Previous origin: `burger-club-alb-1437812063.ap-southeast-2.elb.amazonaws.com`.
+- HTTPS certificate, aliases, DNS, S3, images distribution, ECR, secrets and database should remain unchanged.
+
+## Resume
+
+1. Recreate the ALB with the name, security group and subnets above.
+2. Create HTTP port 80 listener forwarding to the preserved target group.
+3. Fetch the latest CloudFront configuration and ETag. Change only the API origin domain to the new ALB DNS name, preserving all other settings. Submit using that ETag and wait for deployment.
+4. Set the existing ECS service desired count to 1 and wait for stability and healthy targets.
+5. Verify API health, login, menu loading, Stripe test payment/webhook and background processing.
+6. Re-enable deployment workflow if it was disabled during the pause.
+
+Do not assume the old ALB DNS name is reusable. Keep the target group and ECS load balancer association. Pausing the backend also stops reconciliation and Outbox workers; existing Stripe checkout links may still accept payment, and webhook delivery will be unavailable until recovery. Review Stripe payments on resumption.
+
+The frontend shell and image assets can remain reachable, but dynamic menus, login and ordering require the backend. The two associated Elastic IPs were confirmed to belong to the deleted ALB and AWS released them automatically; the final regional address list was empty.
