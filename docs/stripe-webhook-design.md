@@ -30,6 +30,35 @@ sequenceDiagram
   API->>MongoDB: Mark order paid if event matches order
 ```
 
+## Checkout Concurrency and Recovery
+
+```mermaid
+flowchart TD
+  prepare["prepareCheckout"] --> reusable{"Reusable saved checkout?"}
+  reusable -->|Yes| check["Query Stripe; require open and unexpired Session"]
+  check --> result["Return saved checkout"]
+  reusable -->|No| eligible["Assert order can start checkout"]
+  eligible --> claim["Atomic creation claim with token and lease"]
+  claim --> won{"Claim acquired?"}
+  won -->|No| reread["Reload order; reuse completed checkout if available"]
+  reread --> blocked["Otherwise report paid, ended, preparing or unavailable state"]
+  won -->|Yes| window["Enforce safe creation retry window"]
+  window --> create["Create Session with original Stripe idempotency key"]
+  create --> attach["Attach Session only while claim token matches"]
+  attach --> fresh["Query current Stripe Session before returning URL"]
+  create -->|Unknown outcome| retain["Keep recovery information for safe retry"]
+  create -->|Definite validation rejection| fail["Release claim through conditional failure update"]
+```
+
+Superseded checkouts are handled before the new attempt is resumed or created.
+A known open Session is expired, then the unpaid order is conditionally
+cancelled. If expiration races with payment, the backend queries Stripe again
+and stops the replacement when payment was submitted. Missing Session IDs do
+not prove that no external Session exists: pending attempts use the original
+key and bounded recovery path rather than blindly cancelling the order.
+Unresolved or unsafe recovery blocks replacement. Closing a Stripe Session and
+creating a new MongoDB order are not one rollbackable transaction.
+
 ## Webhook Verification
 
 The webhook route uses `express.raw()` before JSON parsing so Stripe signature
@@ -98,9 +127,9 @@ change it to cancelled.
 ## Frontend Return Experience
 
 The frontend success redirect is treated as a user experience signal only. A
-public payment return route clears the local cart before sending the user to the
-right account area, but payment state still comes from the backend after webhook
-processing.
+payment return route sends the customer to the relevant order page. Confirmed
+payments clear only a matching saved checkout and unchanged cart, preserving
+newer purchases. Payment state comes from the backend, not the redirect URL.
 
 ## Testing Strategy
 

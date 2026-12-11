@@ -29,29 +29,86 @@ bounded AI explanations. See the screenshots below for restricted admin views.
 
 ## Portfolio Highlights
 
-- Built a production-style MERN ordering system for a Sydney restaurant concept
-  with AUD cents-based pricing, customer checkout, staff workflows, and deployed
-  live demo.
-- Implemented Stripe Checkout with webhook signature verification and
-  idempotent order payment updates, persisted checkout attempts, and a MongoDB
-  outbox worker for payment notifications. Payment state comes from trusted
-  backend events instead of frontend return URLs.
-- Designed an authentication flow with JWT access tokens, HttpOnly refresh
-  cookies, refresh-token rotation, CSRF origin/header checks, password hashing,
-  email verification, Google OAuth, and rate-limited auth routes.
-- Added backend cart quote validation, menu-version checks, and order snapshots
-  so Stripe line items are created from server-validated checkout data.
-- Built an AI operations insight layer over deterministic MongoDB analytics,
-  including daily briefs, alert investigation, backend-selected read-only
-  tools, and agent-run logging. Real `gpt-4o-mini` responses have been verified
-  against the deployed demo dataset.
-- Added authenticated Socket.IO realtime flows for kitchen order operations,
-  customer order status updates, menu updates, and analytics alerts with
-  polling fallback only when realtime is unavailable.
-- Moved menu images to a private S3 origin served through CloudFront, with the
-  backend issuing presigned upload URLs and storing CDN URLs on menu items.
-- Deployed the live app on S3, CloudFront, ECR and ECS Fargate behind an
-  Application Load Balancer, with MongoDB Atlas, Resend and Stripe integrations.
+- **Full-Stack Development:** Developed a restaurant ordering platform using
+  React, TypeScript, Node.js, and MongoDB, integrating customer checkout, order
+  tracking, kitchen workflows, and administrative analytics into one application.
+- **Checkout Concurrency:** Engineered a recoverable Stripe Checkout workflow
+  using persisted idempotency keys, MongoDB atomic conditional updates, claim
+  tokens, and time-bound leases to coordinate concurrent Session creation and
+  handle superseded checkouts without blindly cancelling unknown payments.
+- **Payment Reliability:** Implemented signature-verified, idempotent Stripe
+  webhook processing with atomic event claims, processing leases, and claim
+  tokens. Periodic reconciliation recovers missed payment updates; paid-order
+  updates and Outbox tasks commit in one MongoDB transaction, and a retryable
+  worker handles downstream notifications with provider-bounded email deduplication.
+- **Real-Time Operations:** Built authenticated Socket.IO rooms for kitchen
+  staff and customers to receive order updates and trigger analytics refreshes,
+  with HTTP polling fallback and reconnection-based data synchronisation.
+- **Cart & UI Consistency:** Built version-aware cart validation with
+  server-authoritative quotes and price-change review. Request deduplication,
+  cancellation, and stale-response guards keep asynchronous results aligned
+  with the current cart state.
+- **AWS Deployment & CI/CD:** Automated testing, build validation, and AWS
+  releases using GitHub Actions, Docker, and Amazon ECR. Independent deployment
+  jobs publish the frontend to S3/CloudFront and the backend to ECS Fargate,
+  with CI gates and per-service deployment baselines reducing manual release work.
+
+## Checkout and Payment Flows
+
+### Checkout Preparation
+
+```mermaid
+flowchart TD
+  cart["Customer clicks Pay with Stripe"] --> quote["Validate or reuse current cart quote"]
+  quote --> review{"Price change needs review?"}
+  review -->|Yes| pause["Show updated quote; wait for customer"]
+  review -->|No| attempt["Get persisted attempt key and superseded keys"]
+  attempt --> old["Close superseded unpaid checkouts; stop if paid or unresolved"]
+  old --> existing{"Order exists for this user and key?"}
+  existing -->|Yes| resume["Check cart matches saved order snapshot"]
+  existing -->|No| snapshot["Validate cart on backend; create pending order snapshot"]
+  resume --> prepare{"Reusable saved Session?"}
+  snapshot --> prepare
+  prepare -->|Yes| open["Verify saved Session is open and unexpired"]
+  open --> saved["Review saved quote if needed; redirect to Stripe"]
+  prepare -->|No| lease["Conditionally claim Session creation lease"]
+  lease --> stripe["Create or recover with stable Stripe idempotency key"]
+  stripe --> verify["Persist association and verify current Session state"]
+  verify --> saved
+```
+
+The database unique key handles concurrent order insertion; conditional claims
+coordinate Session creation. Existing Sessions are checked with Stripe before
+reuse. Checkout preparation does not itself confirm payment.
+
+### Payment Confirmation and Recovery
+
+```mermaid
+flowchart TD
+  stripe["Stripe webhook"] --> signature["Verify signature against raw body"]
+  signature --> claim["Claim Event with lease and claim token"]
+  claim --> state{"Claim result"}
+  state -->|Already processed| duplicate["HTTP 200; no event reprocessing"]
+  state -->|Active processing lease| busy["HTTP 409; allow later delivery retry"]
+  state -->|Claimed payment completion| match["Validate paid Session against order"]
+  reconcile["Periodic reconciliation queries Stripe"] --> match
+  match --> transaction["MongoDB transaction: conditional paid update, pickup number, unique Outbox"]
+  transaction --> committed["Commit; attempt realtime notification"]
+  committed --> done["Webhook path: mark Event processed using token; HTTP 200"]
+  transaction -->|Failure: rollback| retry["Webhook error / reconciliation retry"]
+  transaction -.->|Committed task| outbox["Outbox worker claims notification task"]
+  outbox --> notify["Realtime refresh and confirmation email"]
+  notify -->|Success| processed["Mark Outbox processed using claim token"]
+  notify -->|Failure| later["Record failure; retry when available"]
+  later --> outbox
+```
+
+This diagram follows a normal payable order; already-paid orders can repair a
+missing Outbox task, while exceptional payments require separate handling.
+Reconciliation acts on orders independently of Webhook Event claims. Email
+deduplication is bounded by the provider's idempotency window, not an unlimited
+exactly-once guarantee. See the [Stripe design notes](docs/stripe-webhook-design.md)
+for concurrency and recovery branches.
 
 ## Tech Stack
 
