@@ -389,6 +389,53 @@ remain the source of truth. Admin Orders and Admin Dashboard fall back to
 or cannot be established. Public menu clients keep the same behavior for menu
 version changes.
 
+### Order Synchronisation and Connection Recovery
+
+```mermaid
+sequenceDiagram
+  participant Staff as Kitchen staff
+  participant API as Express REST API
+  participant DB as MongoDB
+  participant IO as Socket.IO server
+  participant Kitchen as Connected kitchen pages
+  participant Customer as Order owner's details page
+
+  Note over IO,Customer: Authenticated connections join permitted backoffice / user rooms
+  Staff->>API: Mark ready with current order version
+  API->>DB: Conditional update after permission and transition checks
+  DB-->>API: Updated order and version
+  API->>IO: Emit order:updated with order ID, version and status
+  IO-->>Kitchen: Notify backoffice room
+  IO-->>Customer: Notify order owner's user room
+  API-->>Staff: Updated order response
+  Kitchen->>API: Debounced REST refresh of kitchen queue
+  Customer->>API: Refetch matching order details
+  API->>DB: Read authoritative records
+  DB-->>API: Latest data
+  API-->>Kitchen: Updated queue
+  API-->>Customer: Updated order
+
+  opt Customer Socket.IO connection is unavailable
+    loop Every 30 seconds after the previous poll completes
+      Customer->>API: HTTP fallback refresh
+      API-->>Customer: Latest order or request error
+    end
+    Note over IO,Customer: Socket.IO reconnects successfully
+    Customer->>Customer: Stop polling and cancel its active request
+    Customer->>API: Immediately refetch latest order
+    API-->>Customer: Current state, including updates missed while disconnected
+  end
+```
+
+Socket.IO carries change notifications, not a durable event replay. Kitchen and
+customer details reload authoritative REST data instead of trusting event arrival
+order. The admin dashboard also refreshes on relevant events; history/search
+views show an updates indicator rather than automatically replacing results.
+Kitchen and dashboard use their own disconnected polling and reconnect refresh
+paths. A version conflict rejects a stale staff action rather than overwriting
+another staff member's update. If HTTP is also unreachable, polling cannot
+recover data until connectivity returns.
+
 ## AI Operations Insight Agent
 
 The admin dashboard includes an AI operations insight agent that turns verified
