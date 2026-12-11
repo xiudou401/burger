@@ -104,6 +104,9 @@ Staff Kitchen Board -> status update -> Express -> MongoDB -> customer/admin eve
 - Menu images stored as CloudFront URLs backed by private S3 objects.
 - Backend cart validation so checkout totals are calculated server-side before
   order creation.
+- Cart validation reads the menu version and product data in one MongoDB
+  snapshot transaction, preventing a quote from mixing an old version with
+  concurrently updated prices or availability.
 - Stripe Checkout flow with signed webhook handling and order-snapshot line
   items.
 - Payment lifecycle updates for success, failed, cancelled, and repeated webhook events.
@@ -140,9 +143,6 @@ Staff Kitchen Board -> status update -> Express -> MongoDB -> customer/admin eve
   with backend-calculated AUD cents.
 - Explicit user-action quote validation before checkout, with menu-version
   conflict handling and price-change notices.
-- Cart validation reads the menu version and product data in one MongoDB
-  snapshot transaction, preventing a quote from mixing an old version with
-  concurrently updated prices or availability.
 - Local cart persistence so customers can leave and return without losing their
   basket.
 - Checkout reuses a valid cart quote and refreshes it when necessary. Price
@@ -161,11 +161,11 @@ Staff Kitchen Board -> status update -> Express -> MongoDB -> customer/admin eve
   order. Status updates validate the current order version to prevent stale
   actions from overwriting another staff member's changes.
 - **Order history:** defaults to completed orders placed today in the Sydney
-  store timezone. A compact toolbar combines order search, separate Completed,
-  Cancelled, and Awaiting payment filters, and an expandable date range.
+  store timezone. A compact toolbar combines separate Completed, Cancelled,
+  and Awaiting payment filters with an expandable date range.
   Historical results are grouped by placement date; older results load on demand.
-- **Order search:** accepts the six-character displayed order number or a full
-  24-character order ID. Searches cover all statuses and dates, independently
+- **Order search:** accepts the six-character order reference or a full
+  24-character order ID, not the short daily pickup number. Searches cover all statuses and dates, independently
   of the history filters. Clearing search restores the selected view and date
   range. The shared Find order field sits above Kitchen and Order history;
   submitted searches show a separate all-status results view.
@@ -276,8 +276,10 @@ confirmed. Numbers start at 101 for each Sydney calendar payment day and keep
 increasing without wrapping at 999. Counter increments, the paid order and its
 Outbox task commit in the same transaction; repeated notifications retain the
 original number. A unique `(pickupDay, pickupNumber)` index prevents collisions.
-Kitchen tickets, order details and confirmation emails display the pickup number
-and day. The original six-character reference remains available for cross-date
+Kitchen tickets emphasize the short pickup number and elapsed wait time;
+today's tickets omit the placement date, while tickets from other days show it.
+Order details and confirmation emails include the pickup number and day.
+The original six-character reference remains available for cross-date
 search and support. Daily synthetic batches also allocate numbers from this
 counter for paid orders in the same insertion transaction, without Stripe calls
 or email tasks. Re-running an existing day's batch consumes no extra numbers.
@@ -413,9 +415,10 @@ verified results and outstanding integration checks.
 
 ### Orders Console
 
-Current responsive views, captured on 12 November 2026 using the demo dataset.
-Kitchen separates New, Preparing, and Ready queues; order history combines
-order-number search, status filters, and Sydney placement-date ranges.
+Historical responsive views, captured on 12 November 2026 using the demo dataset.
+These screenshots predate the compact pickup-number tickets and separate global
+order search. Kitchen separates New, Preparing, and Ready queues; order history
+provides status filters and Sydney placement-date ranges.
 
 <details>
 <summary>Kitchen queue (responsive view)</summary>
