@@ -9,6 +9,10 @@ recent orders while staff manage orders and menu changes.
 - **Live Demo (AWS):** [https://www.sydneyburger.com](https://www.sydneyburger.com)
 - **Backend API (AWS):** [https://api.sydneyburger.com/api/health](https://api.sydneyburger.com/api/health)
 
+**573 automated tests passed** - 343 backend, 220 frontend, and 10
+deployment-planner tests.
+[Verified locally on 14 December 2026](#testing-and-verification).
+
 > **Demo, not a trading business:** Stripe is in test mode. Analytics includes
 > explicitly marked synthetic orders and simulated revenue, not commercial
 > customers or sales. Staff and admin views require authorised access; local
@@ -21,13 +25,18 @@ recent orders while staff manage orders and menu changes.
 - [Portfolio Highlights](#portfolio-highlights)
 - [Engineering Challenges](#engineering-challenges)
 - [Checkout and Payment Flows](#checkout-and-payment-flows)
+- [Tech Stack](#tech-stack)
 - [System Architecture](#system-architecture)
+- [Frontend Highlights](#frontend-highlights)
 - [Admin Order Console](#admin-order-console)
 - [Payment Reliability](#payment-reliability)
 - [Realtime Operations](#realtime-operations)
+- [AI Operations Insight Agent](#ai-operations-insight-agent)
+- [Testing and Verification](#testing-and-verification)
 - [Screenshots](#screenshots)
 - [Local Setup](#local-setup)
 - [AWS Deployment](#aws-deployment)
+- [Technical Design Docs](#technical-design-docs)
 - [Test Commands](#test-commands)
 
 ## Project Walkthrough
@@ -68,17 +77,22 @@ bounded AI explanations. See the screenshots below for restricted admin views.
   releases using GitHub Actions, Docker, and Amazon ECR. Independent deployment
   jobs publish the frontend to S3/CloudFront and the backend to ECS Fargate,
   with CI gates and per-service deployment baselines reducing manual release work.
+- **AI Operations Intelligence:** Built an evidence-grounded AI analytics
+  assistant using deterministic MongoDB aggregations, bounded read-only tools,
+  structured output validation, fallback logic, and execution logging.
 
 ## Engineering Challenges
 
-| Problem                                         | Approach                                                                                         | Design / automated evidence                                                                                                                            |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Concurrent or interrupted checkout preparation  | Persisted keys, conditional creation claims, leases and bounded Session recovery                 | [Design](docs/stripe-webhook-design.md#checkout-concurrency-and-recovery) / [service tests](backend/src/services/order.service.test.ts)                |
-| Duplicate Webhooks or missed payment updates    | Token-scoped event claims and periodic order reconciliation                                      | [Design](docs/stripe-webhook-design.md#idempotency) / [claim tests](backend/src/repositories/stripe-webhook-event.repository.test.ts)                  |
-| Payment updates and notification tasks diverge  | Commit paid order, pickup number and unique Outbox task together; retry notifications separately | [Design](docs/stripe-webhook-design.md#reconciliation-and-session-recovery) / [Outbox tests](backend/src/repositories/outbox-event.repository.test.ts) |
-| Async UI results no longer match user intent    | Request cancellation, stale-response guards, menu deduplication and single-flight auth refresh   | [Menu tests](frontend/src/hooks/useInfiniteMenuItems.test.tsx) / [refresh tests](frontend/src/api/request.test.ts)                                     |
-| Staff overwrite another employee's order change | Version-checked conditional updates and explicit conflict handling                               | [State machine](docs/order-state-machine.md) / [service tests](backend/src/services/order.service.test.ts)                                             |
-| Socket disconnects hide newer order state       | REST refresh on events/reconnect and disconnected polling                                        | [Flow](#order-synchronisation-and-connection-recovery) / [customer page tests](frontend/src/pages/hooks/useOrderDetailsPage.test.tsx)                  |
+| Problem                                         | Approach                                                                                         | Design / automated evidence                                                                                                                              |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Concurrent or interrupted checkout preparation  | Persisted keys, conditional creation claims, leases and bounded Session recovery                 | [Design](docs/stripe-webhook-design.md#checkout-concurrency-and-recovery) / [service tests](backend/src/services/order.service.test.ts)                  |
+| Duplicate Webhooks or missed payment updates    | Token-scoped event claims and periodic order reconciliation                                      | [Design](docs/stripe-webhook-design.md#idempotency) / [claim tests](backend/src/repositories/stripe-webhook-event.repository.test.ts)                    |
+| Payment updates and notification tasks diverge  | Commit paid order, pickup number and unique Outbox task together; retry notifications separately | [Design](docs/stripe-webhook-design.md#reconciliation-and-session-recovery) / [Outbox tests](backend/src/repositories/outbox-event.repository.test.ts)   |
+| Async UI results no longer match user intent    | Request cancellation, stale-response guards, menu deduplication and single-flight auth refresh   | [Menu tests](frontend/src/hooks/useInfiniteMenuItems.test.tsx) / [refresh tests](frontend/src/api/request.test.ts)                                       |
+| Staff overwrite another employee's order change | Version-checked conditional updates and explicit conflict handling                               | [State machine](docs/order-state-machine.md) / [service tests](backend/src/services/order.service.test.ts)                                               |
+| Socket disconnects hide newer order state       | REST refresh on events/reconnect and disconnected polling                                        | [Flow](#order-synchronisation-and-connection-recovery) / [customer page tests](frontend/src/pages/hooks/useOrderDetailsPage.test.tsx)                    |
+| Menu prices change during cart validation       | MongoDB snapshot transaction, version-aware quotes and explicit price-change review              | [Snapshot tests](backend/src/services/cart.service.test.ts) / [quote validation tests](frontend/src/store/cart/hooks/useQuoteValidationRequest.test.tsx) |
+| AI-generated insights may be unreliable         | Deterministic analytics, bounded read-only tools, Zod validation and fallback                    | [AI design](#ai-operations-insight-agent) / [insight tests](backend/src/services/admin-insight.service.test.ts)                                          |
 
 The linked tests exercise specific cases, often with mocked dependencies. See
 the [verification record](docs/verification-2026-12-14.md#reliability-evidence-in-the-existing-suite)
@@ -167,11 +181,28 @@ for concurrency and recovery branches.
 ```mermaid
 flowchart TD
   user["Customer / Staff / Admin"] --> frontend["React frontend<br/>S3 + CloudFront"]
-  frontend -->|"REST and Socket.IO via CloudFront / ALB"| api["Express API<br/>ECS Fargate"]
+  frontend -->|"REST and Socket.IO via CloudFront / ALB"| api
+  subgraph backend["Node.js backend - same ECS task / process"]
+    api["Express API + Socket.IO"]
+    reconciliation["Reconciliation Worker"]
+    outbox["Outbox Worker"]
+    agent["AI Insight Agent<br/>bounded tools / validation / fallback"]
+    analytics["Deterministic analytics tools"]
+    api -->|Insight requests| agent
+    agent --> analytics
+  end
   api --> mongo["MongoDB Atlas"]
   api --> stripe["Stripe Checkout"]
   stripe -->|Signed webhooks| api
-  api --> resend["Resend Email"]
+  reconciliation -->|Query Sessions| stripe
+  reconciliation -->|Recover payment state / enqueue tasks| mongo
+  outbox -->|Claim / complete tasks| mongo
+  outbox -->|Confirmation email| resend["Resend Email"]
+  outbox -->|Order notifications| api
+  api -->|Auth emails| resend
+  analytics -->|Read aggregates| mongo
+  agent -->|Grounded prompts / structured output| openai["OpenAI API"]
+  agent -->|Execution logs| mongo
   api --> google["Google OAuth"]
   api -->|Presigned uploads| s3Images["Private S3 menu images"]
   frontend -->|Image URLs| cdn["CloudFront image CDN"]
@@ -179,6 +210,10 @@ flowchart TD
   github["GitHub Actions"] -->|Frontend release| frontend
   github -->|Docker / ECR release| api
 ```
+
+Workers and the AI agent are backend modules, not independently deployed
+microservices. Both workers run only while the backend process is running;
+the agent's tools are read-only and model output is validated before use.
 
 The frontend separates UI components, page hooks, API clients, and auth/cart
 providers. The backend separates routes, controllers, services, repositories,
@@ -188,39 +223,26 @@ order state; all monetary values use integer AUD cents. See the
 
 ## Core Features
 
-- Sydney-local restaurant ordering experience with AUD pricing.
-- Categorized infinite-scroll menu feed with search, availability states,
-  pagination, realtime menu versions, and polling fallback.
-- Realistic restaurant menu coverage across burgers, sides, drinks, desserts,
-  and combos, including featured and sold-out availability states.
-- Menu images stored as CloudFront URLs backed by private S3 objects.
-- Backend cart validation so checkout totals are calculated server-side before
-  order creation.
-- Cart validation reads the menu version and product data in one MongoDB
-  snapshot transaction, preventing a quote from mixing an old version with
-  concurrently updated prices or availability.
-- Stripe Checkout flow with signed webhook handling and order-snapshot line
-  items.
-- Payment lifecycle updates for success, failed, cancelled, and repeated webhook events.
-- Checkout recovery across reloads using per-user persisted idempotency keys;
-  changed carts send previous attempt keys so the backend can close older
-  unpaid Stripe Sessions before preparing a replacement.
-- Order history and payment-return handling that treats Stripe webhooks as the
-  source of payment truth.
-- Authenticated WebSocket admin events for order and menu changes, allowing the
-  staff dashboard to refresh without manual reloads.
-- Realtime kitchen board with New, Preparing, and Ready queues, plus a separate
-  order history view for completed, cancelled, and awaiting-payment orders.
-- Customer authentication with Google OAuth and refresh-token recovery.
-- Production security headers, API rate limiting, and stricter authentication
-  throttling.
-- Staff/admin order console and menu management, including category and
-  availability updates.
-- Staff invitation flow with token validation.
-- Email workflows for verification, reset password, and order confirmation.
-- AI daily brief, analytics alerts, alert investigation, admin chat, and
-  read-only analytics tools for evidence-grounded operational recommendations.
-- Seed scripts for local menu and demo users.
+### Customer
+
+- Browse and search burgers, sides, drinks, desserts and combos, with AUD prices
+  and sold-out availability.
+- Build a persistent cart, review price changes and pay through Stripe test-mode
+  Checkout after signing in.
+- View order history, pickup numbers and progress from payment through collection.
+
+### Staff
+
+- Work through New, Preparing and Ready queues, advance kitchen orders and
+  look up orders across statuses and dates.
+- Maintain menu items, prices, images, categories and sold-out availability,
+  subject to the staff member's permissions.
+
+### Admin
+
+- Invite and manage staff, control role-based access and manage customer accounts.
+- Review sales and product performance, investigate alerts and use AI daily
+  briefs and follow-up questions to identify operational checks.
 
 ## Frontend Highlights
 
@@ -462,15 +484,17 @@ verified results and outstanding integration checks.
 
 ### Orders Console
 
-Historical responsive views, captured on 12 November 2026 using the demo dataset.
-These screenshots predate the compact pickup-number tickets and separate global
-order search. Kitchen separates New, Preparing, and Ready queues; order history
-provides status filters and Sydney placement-date ranges.
+Responsive views captured on 14 December 2026 using refreshed synthetic orders.
+Kitchen uses short pickup numbers and explicit preparation/collection actions;
+order history has status/date filters beneath the independent global search.
 
 <details>
-<summary>Kitchen queue (responsive view)</summary>
+<summary>Today's pickup-number tickets (cropped responsive view)</summary>
 
-![Kitchen queue with order actions](docs/screenshots/admin-orders.jpg)
+![Pickup numbers 101 to 103 with preparation and collection actions](docs/screenshots/kitchen-pickup-tickets.jpg)
+
+[Full kitchen queue](docs/screenshots/admin-orders.jpg), including older retained
+orders outside the dedicated synthetic-data replacement scope.
 
 </details>
 
@@ -478,6 +502,21 @@ provides status filters and Sydney placement-date ranges.
 <summary>Order history and filters (responsive view)</summary>
 
 ![Order history with search, status and date filters](docs/screenshots/admin-order-history.jpg)
+
+</details>
+
+### AI Daily Brief
+
+Captured on 14 December 2026 after generating the brief for 13 December's
+synthetic orders. The panel combines deterministic metrics and operational
+attention cards; this screenshot alone does not establish whether model output
+or the supported fallback supplied the narrative. Recommendations are checks,
+not verified causes of business outcomes.
+
+<details>
+<summary>Daily brief with metrics and operational attention</summary>
+
+![Daily brief over synthetic orders with revenue, order count and next checks](docs/screenshots/ai-daily-brief.jpg)
 
 </details>
 
