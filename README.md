@@ -223,39 +223,26 @@ order state; all monetary values use integer AUD cents. See the
 
 ## Core Features
 
-- Sydney-local restaurant ordering experience with AUD pricing.
-- Categorized infinite-scroll menu feed with search, availability states,
-  pagination, realtime menu versions, and polling fallback.
-- Realistic restaurant menu coverage across burgers, sides, drinks, desserts,
-  and combos, including featured and sold-out availability states.
-- Menu images stored as CloudFront URLs backed by private S3 objects.
-- Backend cart validation so checkout totals are calculated server-side before
-  order creation.
-- Cart validation reads the menu version and product data in one MongoDB
-  snapshot transaction, preventing a quote from mixing an old version with
-  concurrently updated prices or availability.
-- Stripe Checkout flow with signed webhook handling and order-snapshot line
-  items.
-- Payment lifecycle updates for success, failed, cancelled, and repeated webhook events.
-- Checkout recovery across reloads using per-user persisted idempotency keys;
-  changed carts send previous attempt keys so the backend can close older
-  unpaid Stripe Sessions before preparing a replacement.
-- Order history and payment-return handling that treats Stripe webhooks as the
-  source of payment truth.
-- Authenticated WebSocket admin events for order and menu changes, allowing the
-  staff dashboard to refresh without manual reloads.
-- Realtime kitchen board with New, Preparing, and Ready queues, plus a separate
-  order history view for completed, cancelled, and awaiting-payment orders.
-- Customer authentication with Google OAuth and refresh-token recovery.
-- Production security headers, API rate limiting, and stricter authentication
-  throttling.
-- Staff/admin order console and menu management, including category and
-  availability updates.
-- Staff invitation flow with token validation.
-- Email workflows for verification, reset password, and order confirmation.
-- AI daily brief, analytics alerts, alert investigation, admin chat, and
-  read-only analytics tools for evidence-grounded operational recommendations.
-- Seed scripts for local menu and demo users.
+### Customer
+
+- Browse and search burgers, sides, drinks, desserts and combos, with AUD prices
+  and sold-out availability.
+- Build a persistent cart, review price changes and pay through Stripe test-mode
+  Checkout after signing in.
+- View order history, pickup numbers and progress from payment through collection.
+
+### Staff
+
+- Work through New, Preparing and Ready queues, advance kitchen orders and
+  look up orders across statuses and dates.
+- Maintain menu items, prices, images, categories and sold-out availability,
+  subject to the staff member's permissions.
+
+### Admin
+
+- Invite and manage staff, control role-based access and manage customer accounts.
+- Review sales and product performance, investigate alerts and use AI daily
+  briefs and follow-up questions to identify operational checks.
 
 ## Frontend Highlights
 
