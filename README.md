@@ -512,7 +512,7 @@ verified results and outstanding integration checks.
 
 ### Orders Console
 
-The desktop screenshots of Kitchen, Order History, and AI Daily Brief were
+Kitchen, Order History, AI Daily Brief, and AI Operations Follow-Up were
 captured in the same 1440 × 1000 Chrome viewport using local synthetic orders.
 
 #### Kitchen Board
@@ -540,11 +540,11 @@ and next checks.
 
 ### AI Operations Follow-Up
 
-Actual admin result over synthetic orders: model, selected tools, latency and
-metric-backed attention cards. Recommendations remain hypotheses to check,
-not proof of a checkout or payment-system defect.
+The local demo used the app's deterministic fallback to summarize cancelled
+orders. The panel shows the selected payment and order tools, run latency,
+order evidence, and a suggested next check.
 
-![AI operations follow-up showing gpt-4o-mini, payment and order tools, and cancellation evidence](docs/screenshots/ai-operations-insights.png)
+![Desktop AI operations follow-up with selected payment and order tools and cancelled order evidence](docs/screenshots/ai-operations-insights.png)
 
 ## Local Setup
 
