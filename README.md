@@ -14,6 +14,19 @@ recent orders while staff manage orders and menu changes.
 > customers or sales. Staff and admin views require authorised access; local
 > seed credentials are not published live-demo credentials.
 
+## Contents
+
+- [Portfolio Highlights](#portfolio-highlights)
+- [Checkout and Payment Flows](#checkout-and-payment-flows)
+- [System Architecture](#system-architecture)
+- [Admin Order Console](#admin-order-console)
+- [Payment Reliability](#payment-reliability)
+- [Realtime Operations](#realtime-operations)
+- [Screenshots](#screenshots)
+- [Local Setup](#local-setup)
+- [AWS Deployment](#aws-deployment)
+- [Test Commands](#test-commands)
+
 ## Project Walkthrough
 
 1. **Customer:** browse the menu, build a cart, validate current prices, enter
@@ -72,7 +85,12 @@ flowchart TD
   prepare -->|Yes| open["Verify saved Session is open and unexpired"]
   open --> saved["Review saved quote if needed; redirect to Stripe"]
   prepare -->|No| lease["Conditionally claim Session creation lease"]
-  lease --> stripe["Create or recover with stable Stripe idempotency key"]
+  lease --> claimed{"Claim acquired?"}
+  claimed -->|Yes| stripe["Create or recover with stable Stripe idempotency key"]
+  claimed -->|No| reread["Reload order; check for a reusable Session"]
+  reread --> recovered{"Reusable Session found?"}
+  recovered -->|Yes| open
+  recovered -->|No| blocked["Return preparing, ended, paid or unavailable state"]
   stripe --> verify["Persist association and verify current Session state"]
   verify --> saved
 ```
@@ -85,7 +103,7 @@ reuse. Checkout preparation does not itself confirm payment.
 
 ```mermaid
 flowchart TD
-  stripe["Stripe webhook"] --> signature["Verify signature against raw body"]
+  stripe["Stripe checkout.session.completed webhook"] --> signature["Verify signature against raw body"]
   signature --> claim["Claim Event with lease and claim token"]
   claim --> state{"Claim result"}
   state -->|Already processed| duplicate["HTTP 200; no event reprocessing"]
@@ -103,7 +121,8 @@ flowchart TD
   later --> outbox
 ```
 
-This diagram follows a normal payable order; already-paid orders can repair a
+This diagram follows payment completion for a normal payable order, not expired
+Session or failed PaymentIntent events. Already-paid orders can repair a
 missing Outbox task, while exceptional payments require separate handling.
 Reconciliation acts on orders independently of Webhook Event claims. Email
 deduplication is bounded by the provider's idempotency window, not an unlimited
@@ -126,30 +145,27 @@ for concurrency and recovery branches.
 
 ## System Architecture
 
-```text
-React customer app
-  |-- REST API: menu, cart validation, checkout, profile orders
-  |-- Socket.IO: menu updates, customer order status updates
-  v
-Express API
-  |-- Auth/RBAC: customer, staff, admin permissions
-  |-- Order state machine: pending_payment -> confirmed -> preparing -> ready -> completed
-  |-- Stripe webhook reconciliation
-  |-- Outbox worker for paid-order email and realtime notifications
-  |-- MongoDB aggregation for dashboard analytics
-  |-- AI operations insight agent over verified backend data
-  |-- S3 presigned uploads and CloudFront image URLs
-  v
-MongoDB Atlas
-  |-- menu items
-  |-- order snapshots
-  |-- users, sessions, staff invites
-  |-- audit logs and agent runs
-  |-- webhook claims and outbox events
-
-Stripe Checkout -> signed webhook -> Express -> MongoDB -> outbox worker -> email / Socket.IO
-Staff Kitchen Board -> status update -> Express -> MongoDB -> customer/admin events
+```mermaid
+flowchart TD
+  user["Customer / Staff / Admin"] --> frontend["React frontend<br/>S3 + CloudFront"]
+  frontend -->|"REST and Socket.IO via CloudFront / ALB"| api["Express API<br/>ECS Fargate"]
+  api --> mongo["MongoDB Atlas"]
+  api --> stripe["Stripe Checkout"]
+  stripe -->|Signed webhooks| api
+  api --> resend["Resend Email"]
+  api --> google["Google OAuth"]
+  api -->|Presigned uploads| s3Images["Private S3 menu images"]
+  frontend -->|Image URLs| cdn["CloudFront image CDN"]
+  cdn --> s3Images
+  github["GitHub Actions"] -->|Frontend release| frontend
+  github -->|Docker / ECR release| api
 ```
+
+The frontend separates UI components, page hooks, API clients, and auth/cart
+providers. The backend separates routes, controllers, services, repositories,
+and Zod validation. MongoDB remains authoritative for prices, permissions and
+order state; all monetary values use integer AUD cents. See the
+[architecture design](docs/architecture.md) for layering, security and tradeoffs.
 
 ## Core Features
 
@@ -292,7 +308,7 @@ and is not used by the scheduled task. No Stripe payments, emails, or realtime
 events are triggered; refresh an already-open console to see new data. Synthetic sales affect
 the demo analytics and must not be interpreted as commercial revenue.
 
-## Realtime Operations Flow
+## Payment Reliability
 
 The backend also starts a Stripe reconciliation worker when a Stripe secret
 key is configured. It runs immediately and every five minutes, checking up to
@@ -351,6 +367,8 @@ persists completion. [Resend retains idempotency keys for 24 hours](https://rese
 so this is not an unlimited exactly-once delivery guarantee. Changing the
 recipient, template, or sender during retries can also produce a provider
 payload-conflict error; failures remain retryable rather than using a new key.
+
+## Realtime Operations
 
 The backend exposes Socket.IO channels for public menu subscribers,
 authenticated customers, and authenticated staff/admin users. Realtime events
@@ -491,19 +509,20 @@ external AI spend.
   `gpt-4o-mini`. These demonstrate analysis of a portfolio dataset, not real
   business performance or proven causes of customer behaviour.
 - Full signed Stripe Checkout-to-order reconciliation, email delivery and
-  authenticated realtime notification flows were not reverified in the latest
-  production check. Unit tests are not a substitute for those integration checks.
+  authenticated realtime notification flows were not reverified in the
+  28 October 2026 production check. This is a historical verification boundary,
+  not a statement about later checks. Unit tests do not replace integration checks.
 - One live AI brief exceeded the four-card response limit and was rejected by
   schema validation; a retry succeeded. Tighter provider output constraints
   remain a known reliability improvement, not a completed fix.
 
-## Verification Snapshot
+## Historical Verification
 
 The backend suite passed 240 tests across 44 suites on 28 October 2026, including
 six tests for the deterministic monthly dataset. Backend type checking, lint
 and formatting checks passed. Unit tests explicitly disable the real AI key.
 
-AWS ECS revision 108 completed a stable rollout and the official API health
+On 28 October 2026, AWS ECS revision 108 completed a stable rollout and the official API health
 endpoint returned HTTP 200. The API key is injected from AWS Secrets Manager,
 not embedded in the frontend or plaintext task-definition environment.
 See the [production check record](docs/production-check-2026-10-28.md) for
@@ -693,57 +712,6 @@ npm run build
 
 Run `npm run format` in either project to format its source files, or
 `npm run format:check` to check formatting without changing files.
-
-## Architecture
-
-```mermaid
-flowchart TD
-  user["Customer / Staff / Admin"] --> frontend["React frontend<br/>S3 + CloudFront"]
-  frontend -->|"/api and /socket.io requests via ALB"| api["Express API<br/>ECS Fargate"]
-  api --> mongo["MongoDB Atlas"]
-  api --> stripe["Stripe Checkout<br/>+ Webhooks"]
-  api --> resend["Resend Email"]
-  api --> google["Google OAuth"]
-  api --> s3Images["AWS S3<br/>private menu image origin"]
-  cloudfront["CloudFront CDN<br/>menu images"] --> s3Images
-  frontend -->|menu image URLs| cloudfront
-
-  github["GitHub Actions<br/>AWS deploy"] --> aws["AWS S3 + CloudFront<br/>ECR + ECS Fargate"]
-```
-
-The frontend is split around pages, domain stores, API clients, and reusable UI
-components. Cart state lives in a dedicated cart provider, while silent quote
-refreshes, user-triggered quote validation, and menu-version polling are handled
-through cart-specific hooks. Profile and auth pages keep request orchestration
-inside page hooks so UI components stay focused on rendering.
-
-The backend follows a route-controller-service-repository shape. Controllers
-handle HTTP input and status codes, services own business rules, repositories
-wrap MongoDB access, and Zod schemas validate request bodies. Stripe webhooks are
-mounted before JSON parsing with `express.raw()` so signature verification uses
-the original request body.
-
-The backend applies Helmet security headers, limits JSON request bodies to
-100 KB, and rate-limits the general API. Login and verification attempts use a
-stricter limiter, while higher-cost actions such as signup, password recovery,
-and email verification use the strictest limiter. Stripe webhooks remain outside
-the general limiter so valid provider retries are not blocked.
-
-Payment truth comes from Stripe webhooks, not the frontend success redirect. The
-frontend payment-return page validates the returned order id format and only
-routes the user to the relevant order page; order status is read back from the
-backend.
-
-Menu images are stored as CloudFront HTTPS URLs on each menu item. S3 keeps the
-original image objects, CloudFront serves public image traffic, and the React
-frontend renders the URL returned by the backend. The ECS API signs uploads and
-never stores image files on its local filesystem. Menu image source backups live
-in `docs/assets/menu-image-originals`; they are outside `frontend/public` and
-are not included in the frontend build.
-
-All monetary values are stored and transferred as integer AUD cents
-(`priceCents`, `subtotalCents`, and `totalCents`). Stripe receives
-the validated integer `priceCents` value directly as its minor-unit amount.
 
 ## Local Demo Accounts
 

@@ -56,6 +56,12 @@ The frontend is organized around:
 - Components focused on rendering and interaction.
 - Permission guards around admin routes.
 
+Silent cart quote refreshes, user-action validation and menu-version recovery
+live in focused hooks. Page hooks coordinate requests so components stay focused
+on rendering. Menu images use CloudFront URLs backed by private S3 objects;
+the API signs uploads rather than storing image files on its local filesystem.
+Source backups in `docs/assets/menu-image-originals` are outside the frontend build.
+
 The frontend can optimistically update UI, but the backend remains authoritative.
 For example, order status updates are rolled back if the API returns a conflict.
 
@@ -92,6 +98,11 @@ kitchen_staff, support, or delivery_staff without rewriting every route guard.
 
 ## Observability
 
+Stripe webhooks use `express.raw()` before JSON parsing for signature checks.
+Helmet, a 100 KB JSON limit and tiered API/auth rate limits protect HTTP routes;
+Stripe webhooks remain outside the general API limiter so provider retries are
+not blocked by that limiter.
+
 Every request receives a `requestId`. The backend returns it in error responses
 and logs structured error details with the same id. The frontend preserves the
 id on `ApiError`, so UI messages can include a reference when a user reports a
@@ -99,8 +110,11 @@ problem.
 
 ## Key Tradeoffs
 
-- MongoDB transactions are not required for the portfolio deployment, so the
-  checkout flow is transaction-like rather than a multi-document transaction.
+- MongoDB transactions require a replica set or Atlas. Menu mutations and
+  version changes commit together; cart validation uses a snapshot transaction;
+  paid-order updates, pickup numbers and Outbox tasks commit atomically.
+  Stripe API calls and email delivery remain outside database transactions and
+  need independent idempotency and recovery.
 - Roles still exist because they are useful for login redirects and UI grouping,
   but permission checks are the enforcement boundary.
 - Stripe Checkout is used instead of a custom card form to keep PCI handling out
