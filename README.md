@@ -1,5 +1,7 @@
 # Sydney Burger (Burger Club)
 
+[![CI](https://github.com/xiudou401/burger/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/xiudou401/burger/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+
 Sydney Burger is an independently built full-stack restaurant ordering portfolio
 project, branded Burger Club in the application. It
 models a realistic local burger shop workflow: customers browse an AUD menu,
@@ -12,6 +14,8 @@ recent orders while staff manage orders and menu changes.
 **573 automated tests passed** - 343 backend, 220 frontend, and 10
 deployment-planner tests.
 [Verified locally on 14 December 2026](#testing-and-verification).
+Additionally, [9 real MongoDB integration tests](docs/mongodb-integration-tests.md)
+passed against an isolated local replica set on the same date.
 
 > **Demo, not a trading business:** Stripe is in test mode. Analytics includes
 > explicitly marked synthetic orders and simulated revenue, not commercial
@@ -19,6 +23,10 @@ deployment-planner tests.
 > seed credentials are not published live-demo credentials.
 
 ![Sydney Burger storefront with menu search, categories, AUD prices and cart controls](docs/screenshots/home.png)
+
+[Kitchen Board](docs/screenshots/kitchen-pickup-tickets.jpg) ·
+[Order History](docs/screenshots/admin-order-history.jpg) ·
+[Admin & AI Brief](docs/screenshots/ai-daily-brief.jpg)
 
 ## Contents
 
@@ -94,7 +102,10 @@ bounded AI explanations. See the screenshots below for restricted admin views.
 | Menu prices change during cart validation       | MongoDB snapshot transaction, version-aware quotes and explicit price-change review              | [Snapshot tests](backend/src/services/cart.service.test.ts) / [quote validation tests](frontend/src/store/cart/hooks/useQuoteValidationRequest.test.tsx) |
 | AI-generated insights may be unreliable         | Deterministic analytics, bounded read-only tools, Zod validation and fallback                    | [AI design](#ai-operations-insight-agent) / [insight tests](backend/src/services/admin-insight.service.test.ts)                                          |
 
-The linked tests exercise specific cases, often with mocked dependencies. See
+The linked tests exercise specific cases, often with mocked dependencies.
+[Real MongoDB integration tests](docs/mongodb-integration-tests.md) additionally
+verify database uniqueness, claim races, token fencing and transaction rollback.
+See
 the [verification record](docs/verification-2026-12-14.md#reliability-evidence-in-the-existing-suite)
 for evidence boundaries; this table does not claim live concurrency benchmarks
 or exactly-once external delivery.
@@ -246,6 +257,10 @@ order state; all monetary values use integer AUD cents. See the
 
 ## Frontend Highlights
 
+- **Infinite-scroll menu:** Combines debounced search, IntersectionObserver-based
+  prefetching, in-flight request deduplication, cancellation, stale-response
+  guards, and ID-based page merging to prevent duplicate entries and discard
+  results from superseded queries.
 - In-memory access token storage, with refresh tokens kept out of JavaScript in
   HttpOnly cookies.
 - API wrapper compatible with refresh-cookie sessions, CSRF headers, request
@@ -462,6 +477,11 @@ builds. See the [reproducible verification record](docs/verification-2026-12-14.
 for commands, environment, test sources and limitations. These checks use mocks
 and do not establish live Stripe, MongoDB transaction, email or browser E2E results.
 
+A separate [MongoDB integration suite](docs/mongodb-integration-tests.md) passed
+9 tests on 14 December 2026 using a real temporary replica set. It verifies
+unique-index races, conditional claims, lease-token fencing, and atomic
+order/pickup/Outbox commit and rollback. It does not verify Stripe or browser E2E.
+
 ### Historical Verification
 
 The backend suite passed 240 tests across 44 suites on 28 October 2026, including
@@ -654,6 +674,8 @@ The project includes design notes for the main engineering decisions:
   pickup allocation, and notification retry limits.
 - [`docs/demo-data.md`](docs/demo-data.md) covers local seeds, daily synthetic
   batches, duplicate protection, and historical replacement safeguards.
+- [`docs/mongodb-integration-tests.md`](docs/mongodb-integration-tests.md) records
+  isolated real-database tests, reproduction steps and evidence boundaries.
 - [`docs/deployment.md`](docs/deployment.md) summarizes the production topology,
   domains, environment variables, webhooks, and operational checks.
 
@@ -677,6 +699,10 @@ npm run build
 
 Run `npm run format` in either project to format its source files, or
 `npm run format:check` to check formatting without changing files.
+
+For real database integration tests, install local `mongod` and run
+`npm --prefix backend run test:integration` from the repository root. The runner
+creates and removes its own isolated replica set; it never uses the production URI.
 
 ## Local Demo Accounts
 
