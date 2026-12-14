@@ -1,5 +1,20 @@
 # Demo Data Operations
 
+## Screenshot Dataset Refresh - 14 December 2026
+
+At the owner's request, a one-off transaction replaced 404 old synthetic orders
+belonging to the disabled `customer@burgerclub.test` account. Deletion required
+matching pairs of attempt/provider markers: `demo-month-v1-` / `demo_month_`,
+`demo-order-` / `cs_demo_`, or `demo-daily-v1-` / `demo_daily_`.
+It inserted 400 orders for the preceding 30 complete Sydney dates and 15 for
+today, including one New, Preparing and Ready example. Today's paid samples
+allocated pickup numbers through the existing counter. Other 50 orders were
+preserved; older active records outside this scope remain visible in Kitchen.
+Counts were checked inside the transaction. No Stripe requests, Outbox tasks
+or emails were created by the refresh. The temporary runner was removed.
+
+## Regular Seeding and Scheduled Batches
+
 Synthetic data exists only for portfolio demonstrations and changes the demo analytics.
 It is not evidence of real customers or revenue. The workflows below write directly
 to MongoDB rather than exercising the Stripe payment flow.
