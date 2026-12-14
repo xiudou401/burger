@@ -56,6 +56,8 @@ dating the relevant stored timestamp into the past, not by waiting five minutes.
 
 This suite does not prove replica-set failover, multi-node resilience, external
 exactly-once delivery, latency/load guarantees, real Stripe Session counts,
-signed Webhook HTTP handling, or browser E2E flows. Stripe test-mode integration
-and isolated browser E2E remain separate follow-up work. No production data was
+signed Webhook HTTP handling, or browser E2E flows. Separate
+[Browser and Stripe checks](browser-stripe-integration-tests.md) were added on
+15 December 2026; their evidence boundaries still exclude hosted payment and
+Stripe-originated delivery. No production data was
 read or changed by these tests.
