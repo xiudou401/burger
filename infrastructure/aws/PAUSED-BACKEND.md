@@ -2,7 +2,17 @@
 
 Recorded on 2026-12-03 (Australia/Sydney). No database or secret values are stored here.
 
-Verified pause outcome: ECS desired/running/pending counts are all zero; ALB is absent; its managed Elastic IP addresses have been released automatically; GitHub `deploy.yml` is `disabled_manually`. Target group, ECS service, CloudFront and persistent data remain preserved.
+Historical pause outcome (2026-12-03): ECS desired/running/pending counts were all zero; ALB was absent; its managed Elastic IP addresses were released automatically; GitHub `deploy.yml` was `disabled_manually`. Target group, ECS service, CloudFront and persistent data were preserved.
+
+## Restoration on 2026-12-13
+
+The ALB was recreated with the preserved network configuration and HTTP listener. CloudFront API origin was updated using the latest configuration ETag and completed deployment; ECS desired/running/pending counts were verified as 1/1/0, with a healthy target. GitHub `deploy.yml` was re-enabled and verified as `active`.
+
+- New ALB ARN: `arn:aws:elasticloadbalancing:ap-southeast-2:654654367739:loadbalancer/app/burger-club-alb/f68d5571b3b147af`.
+- New API origin: `burger-club-alb-1598265425.ap-southeast-2.elb.amazonaws.com`.
+- Existing target group, task definition, certificates, aliases and persistent data were retained.
+- Verified HTTP 200 for the official storefront, `/api/health`, `/api/menu-items?page=1&limit=2` (42 total menu items), and the Socket.IO Engine.IO polling handshake.
+- These checks do not validate authenticated login, a complete WebSocket connection, Stripe payment/webhook delivery, or email delivery. Recheck those flows manually and review any Stripe payments submitted while the backend was paused.
 
 ## Resources to preserve
 

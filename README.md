@@ -14,6 +14,22 @@ recent orders while staff manage orders and menu changes.
 > customers or sales. Staff and admin views require authorised access; local
 > seed credentials are not published live-demo credentials.
 
+![Sydney Burger storefront with menu search, categories, AUD prices and cart controls](docs/screenshots/home.png)
+
+## Contents
+
+- [Portfolio Highlights](#portfolio-highlights)
+- [Engineering Challenges](#engineering-challenges)
+- [Checkout and Payment Flows](#checkout-and-payment-flows)
+- [System Architecture](#system-architecture)
+- [Admin Order Console](#admin-order-console)
+- [Payment Reliability](#payment-reliability)
+- [Realtime Operations](#realtime-operations)
+- [Screenshots](#screenshots)
+- [Local Setup](#local-setup)
+- [AWS Deployment](#aws-deployment)
+- [Test Commands](#test-commands)
+
 ## Project Walkthrough
 
 1. **Customer:** browse the menu, build a cart, validate current prices, enter
@@ -53,6 +69,22 @@ bounded AI explanations. See the screenshots below for restricted admin views.
   jobs publish the frontend to S3/CloudFront and the backend to ECS Fargate,
   with CI gates and per-service deployment baselines reducing manual release work.
 
+## Engineering Challenges
+
+| Problem                                         | Approach                                                                                         | Design / automated evidence                                                                                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Concurrent or interrupted checkout preparation  | Persisted keys, conditional creation claims, leases and bounded Session recovery                 | [Design](docs/stripe-webhook-design.md#checkout-concurrency-and-recovery) / [service tests](backend/src/services/order.service.test.ts)                |
+| Duplicate Webhooks or missed payment updates    | Token-scoped event claims and periodic order reconciliation                                      | [Design](docs/stripe-webhook-design.md#idempotency) / [claim tests](backend/src/repositories/stripe-webhook-event.repository.test.ts)                  |
+| Payment updates and notification tasks diverge  | Commit paid order, pickup number and unique Outbox task together; retry notifications separately | [Design](docs/stripe-webhook-design.md#reconciliation-and-session-recovery) / [Outbox tests](backend/src/repositories/outbox-event.repository.test.ts) |
+| Async UI results no longer match user intent    | Request cancellation, stale-response guards, menu deduplication and single-flight auth refresh   | [Menu tests](frontend/src/hooks/useInfiniteMenuItems.test.tsx) / [refresh tests](frontend/src/api/request.test.ts)                                     |
+| Staff overwrite another employee's order change | Version-checked conditional updates and explicit conflict handling                               | [State machine](docs/order-state-machine.md) / [service tests](backend/src/services/order.service.test.ts)                                             |
+| Socket disconnects hide newer order state       | REST refresh on events/reconnect and disconnected polling                                        | [Flow](#order-synchronisation-and-connection-recovery) / [customer page tests](frontend/src/pages/hooks/useOrderDetailsPage.test.tsx)                  |
+
+The linked tests exercise specific cases, often with mocked dependencies. See
+the [verification record](docs/verification-2026-12-14.md#reliability-evidence-in-the-existing-suite)
+for evidence boundaries; this table does not claim live concurrency benchmarks
+or exactly-once external delivery.
+
 ## Checkout and Payment Flows
 
 ### Checkout Preparation
@@ -72,7 +104,12 @@ flowchart TD
   prepare -->|Yes| open["Verify saved Session is open and unexpired"]
   open --> saved["Review saved quote if needed; redirect to Stripe"]
   prepare -->|No| lease["Conditionally claim Session creation lease"]
-  lease --> stripe["Create or recover with stable Stripe idempotency key"]
+  lease --> claimed{"Claim acquired?"}
+  claimed -->|Yes| stripe["Create or recover with stable Stripe idempotency key"]
+  claimed -->|No| reread["Reload order; check for a reusable Session"]
+  reread --> recovered{"Reusable Session found?"}
+  recovered -->|Yes| open
+  recovered -->|No| blocked["Return preparing, ended, paid or unavailable state"]
   stripe --> verify["Persist association and verify current Session state"]
   verify --> saved
 ```
@@ -85,7 +122,7 @@ reuse. Checkout preparation does not itself confirm payment.
 
 ```mermaid
 flowchart TD
-  stripe["Stripe webhook"] --> signature["Verify signature against raw body"]
+  stripe["Stripe checkout.session.completed webhook"] --> signature["Verify signature against raw body"]
   signature --> claim["Claim Event with lease and claim token"]
   claim --> state{"Claim result"}
   state -->|Already processed| duplicate["HTTP 200; no event reprocessing"]
@@ -103,7 +140,8 @@ flowchart TD
   later --> outbox
 ```
 
-This diagram follows a normal payable order; already-paid orders can repair a
+This diagram follows payment completion for a normal payable order, not expired
+Session or failed PaymentIntent events. Already-paid orders can repair a
 missing Outbox task, while exceptional payments require separate handling.
 Reconciliation acts on orders independently of Webhook Event claims. Email
 deduplication is bounded by the provider's idempotency window, not an unlimited
@@ -126,30 +164,27 @@ for concurrency and recovery branches.
 
 ## System Architecture
 
-```text
-React customer app
-  |-- REST API: menu, cart validation, checkout, profile orders
-  |-- Socket.IO: menu updates, customer order status updates
-  v
-Express API
-  |-- Auth/RBAC: customer, staff, admin permissions
-  |-- Order state machine: pending_payment -> confirmed -> preparing -> ready -> completed
-  |-- Stripe webhook reconciliation
-  |-- Outbox worker for paid-order email and realtime notifications
-  |-- MongoDB aggregation for dashboard analytics
-  |-- AI operations insight agent over verified backend data
-  |-- S3 presigned uploads and CloudFront image URLs
-  v
-MongoDB Atlas
-  |-- menu items
-  |-- order snapshots
-  |-- users, sessions, staff invites
-  |-- audit logs and agent runs
-  |-- webhook claims and outbox events
-
-Stripe Checkout -> signed webhook -> Express -> MongoDB -> outbox worker -> email / Socket.IO
-Staff Kitchen Board -> status update -> Express -> MongoDB -> customer/admin events
+```mermaid
+flowchart TD
+  user["Customer / Staff / Admin"] --> frontend["React frontend<br/>S3 + CloudFront"]
+  frontend -->|"REST and Socket.IO via CloudFront / ALB"| api["Express API<br/>ECS Fargate"]
+  api --> mongo["MongoDB Atlas"]
+  api --> stripe["Stripe Checkout"]
+  stripe -->|Signed webhooks| api
+  api --> resend["Resend Email"]
+  api --> google["Google OAuth"]
+  api -->|Presigned uploads| s3Images["Private S3 menu images"]
+  frontend -->|Image URLs| cdn["CloudFront image CDN"]
+  cdn --> s3Images
+  github["GitHub Actions"] -->|Frontend release| frontend
+  github -->|Docker / ECR release| api
 ```
+
+The frontend separates UI components, page hooks, API clients, and auth/cart
+providers. The backend separates routes, controllers, services, repositories,
+and Zod validation. MongoDB remains authoritative for prices, permissions and
+order state; all monetary values use integer AUD cents. See the
+[architecture design](docs/architecture.md) for layering, security and tradeoffs.
 
 ## Core Features
 
@@ -265,129 +300,27 @@ active alerts, and model output into a structured `dailyBrief` payload with a
 headline, priority, focus areas, and next checks. This lets the dashboard show
 what deserves attention today without asking the owner to interpret raw charts.
 
-Local demos can run `ALLOW_DEMO_ORDER_SEED=true npm run seed:demo-orders`
-after seeding users and menu items to create realistic 30-day order history
-for the analytics dashboard. The script replaces only orders whose
-`checkoutIdempotencyKey` starts with `demo-order-`. Existing older order
-records can be snapshot-backfilled by adding
-`BACKFILL_EXISTING_ORDER_SNAPSHOTS=true`, which fills missing
-`categoryAtPurchase`, `payment.paidAt`, `cancellationReason`, and
-`cancelledAt` fields from existing order and menu data.
+Synthetic orders support the analytics and kitchen demo without creating Stripe
+payments or sending notifications. Daily batches append data rather than
+replacing earlier orders; simulated revenue is not commercial revenue.
+See [demo data operations](docs/demo-data.md) for local seeding, scheduled
+batches, duplicate protection and replacement safeguards.
 
-The `Refresh Demo Orders` workflow appends 12-24 randomized synthetic orders
-around 09:00 Sydney time each day, including three kitchen samples (New,
-Preparing, and Ready) and completed/cancelled samples. Earlier orders are
-retained; this daily task never deletes or replaces them.
-Two UTC schedules and a Sydney-hour guard handle daylight saving; GitHub
-Actions scheduling can be delayed. Scheduled workflows must be on `main`.
-The workflow requires the production `MONGO_URI` secret and an existing disabled
-`customer@burgerclub.test` account. Manual runs default to a dry run.
+## Payment Reliability
 
-`ALLOW_DEMO_ORDER_SEED=true npm run seed:demo-month -- --daily --apply`
-performs the same append. A transaction checks the dedicated account's
-`demo-daily-v1-YYYY-MM-DD-` keys before inserting, so rerunning for the same
-Sydney date does not append another random batch. Daily mode rejects
-`--replace`. The separate manual historical replacement mode remains explicit
-and is not used by the scheduled task. No Stripe payments, emails, or realtime
-events are triggered; refresh an already-open console to see new data. Synthetic sales affect
-the demo analytics and must not be interpreted as commercial revenue.
+Recovery workers run only while the backend is running; unresolved payments
+require review rather than automatic cancellation. Email deduplication is bounded
+by the provider's retention window, not an unlimited exactly-once guarantee.
+See [payment recovery and notification details](docs/stripe-webhook-design.md#reconciliation-and-session-recovery)
+for recovery windows, cursor scanning, pickup-number allocation and email retry limits.
 
-## Realtime Operations Flow
+## Realtime Operations
 
-The backend also starts a Stripe reconciliation worker when a Stripe secret
-key is configured. It runs immediately and every five minutes, checking up to
-25 known-Session orders and up to 25 incomplete creations per tick with a rotating
-ID cursor. Pending checkouts at least 15
-minutes old are checked against Stripe: paid sessions use the existing order,
-amount and currency validation; expired unpaid sessions are cancelled.
-Open sessions and failed lookups are not cancelled. Demo checkout attempts
-are excluded from automatic creation recovery. Missing Session IDs and stale
-creation locks use the same 23-hour retry window as the request path; missing
-keys, malformed records or older attempts are marked for review. Temporary
-unknown outcomes retain their creation tokens and reconciliation retry marker.
-Administrators cannot cancel a pending Stripe checkout by changing only its
-local order status; the external checkout must be reconciled/closed first.
-An already-cancelled superseded checkout without a saved `cs_` Session ID
-blocks replacement through the normal checkout state check without adding a
-review flag or clearing the current payment attempt. It never replays Session creation, even inside the recovery
-window. Already-cancelled orders with a known Session ID are still checked
-against Stripe and closed when possible. A confirmed expired Session clears
-only the unknown-session review marker. Automatic creation recovery is reserved
-for pending-payment orders, using a 23-hour window based on order creation
-time and the original idempotency key. Stripe retains those keys for at least
-24 hours. The recovery token is not discarded on an unknown outcome.
-Existing `cs_` Session IDs are never replaced by creation claims, including
-after card-payment failures. Creation responses are followed by a fresh Stripe
-lookup before returning a payment URL. Only definite provider validation
-rejections clear creation claims; network errors and persistence failures do not.
-Both Webhook and reconciliation payment confirmation update the order and
-ensure its unique Outbox task in one MongoDB transaction. An enqueue or commit
-failure leaves neither change committed; realtime notifications run only after
-commit. Already-paid historical orders can still have missing tasks repaired.
-A persistent retry marker also keeps interrupted reconciliation eligible.
-This worker only runs while the backend process is running;
-it supplements Webhooks rather than replacing them.
-
-New payable Stripe orders receive a persisted pickup number when payment is
-confirmed. Numbers start at 101 for each Sydney calendar payment day and keep
-increasing without wrapping at 999. Counter increments, the paid order and its
-Outbox task commit in the same transaction; repeated notifications retain the
-original number. A unique `(pickupDay, pickupNumber)` index prevents collisions.
-Kitchen tickets emphasize the short pickup number and elapsed wait time;
-today's tickets omit the placement date, while tickets from other days show it.
-Order details and confirmation emails include the pickup number and day.
-The original six-character reference remains available for cross-date
-search and support. Daily synthetic batches also allocate numbers from this
-counter for paid orders in the same insertion transaction, without Stripe calls
-or email tasks. Re-running an existing day's batch consumes no extra numbers.
-Historical and previously seeded orders without a pickup number continue
-displaying their original reference; no automatic backfill is performed.
-
-Order confirmation emails use a stable Resend `Idempotency-Key` derived from
-the order ID. Worker retries reuse that key, the original order snapshot, a
-fixed confirmation status, and an explicit Sydney timestamp. This reduces
-duplicate email sends if the provider accepts a message before the worker
-persists completion. [Resend retains idempotency keys for 24 hours](https://resend.com/docs/dashboard/emails/idempotency-keys),
-so this is not an unlimited exactly-once delivery guarantee. Changing the
-recipient, template, or sender during retries can also produce a provider
-payload-conflict error; failures remain retryable rather than using a new key.
-
-The backend exposes Socket.IO channels for public menu subscribers,
-authenticated customers, and authenticated staff/admin users. Realtime events
-use small payloads such as `order:paid`, `order:updated`, `order:cancelled`,
-`menu:updated`, and `analytics:alert`.
-
-```text
-Customer checkout
-  -> Stripe Checkout
-  -> signed Stripe webhook
-  -> backend commits confirmed / paid and its order.paid outbox task atomically
-  -> backend attempts order:paid notification after commit, independently of email
-  -> worker retries the notification, then sends the confirmation email
-  -> admins and the order owner's user room receive the update
-  -> Kitchen Board updates and customer order page updates
-
-Staff Kitchen Board
-  -> Start preparing / Mark ready / Complete order
-  -> backend validates the order state transition and version
-  -> MongoDB order is updated
-  -> order:updated emitted to admins and the customer
-
-Admin disables customer
-  -> user status becomes disabled
-  -> active sockets in user:<id> are disconnected
-```
-
-Customer order details refetch on realtime order events and reconnect, and use
-30-second fallback polling while disconnected. Superseded requests and payment
-confirmation waits are cancelled so stale responses cannot replace newer data.
-
-The Kitchen Board, customer order details, and aggregate admin dashboard use
-realtime events to trigger REST refreshes so MongoDB and backend analytics
-remain the source of truth. Admin Orders and Admin Dashboard fall back to
-30-second polling only when the authenticated realtime connection disconnects
-or cannot be established. Public menu clients keep the same behavior for menu
-version changes.
+Public menu subscribers and authenticated customer/backoffice rooms receive
+small change notifications. REST remains authoritative; disconnected clients
+use 30-second fallback polling, and reconnects trigger a fresh read. Disabling
+a customer also disconnects their active user-room sockets. The sequence below
+shows staff-to-customer synchronisation and the customer recovery path.
 
 ### Order Synchronisation and Connection Recovery
 
@@ -491,19 +424,29 @@ external AI spend.
   `gpt-4o-mini`. These demonstrate analysis of a portfolio dataset, not real
   business performance or proven causes of customer behaviour.
 - Full signed Stripe Checkout-to-order reconciliation, email delivery and
-  authenticated realtime notification flows were not reverified in the latest
-  production check. Unit tests are not a substitute for those integration checks.
+  authenticated realtime notification flows were not reverified in the
+  28 October 2026 production check. This is a historical verification boundary,
+  not a statement about later checks. Unit tests do not replace integration checks.
 - One live AI brief exceeded the four-card response limit and was rejected by
   schema validation; a retry succeeded. Tighter provider output constraints
   remain a known reliability improvement, not a completed fix.
 
-## Verification Snapshot
+## Testing and Verification
+
+On 14 December 2026, local automated checks passed: **343 backend tests across
+55 suites**, **220 frontend tests across 40 files**, and **10 deployment-planner
+tests**. Both applications passed type checking, lint, formatting and production
+builds. See the [reproducible verification record](docs/verification-2026-12-14.md)
+for commands, environment, test sources and limitations. These checks use mocks
+and do not establish live Stripe, MongoDB transaction, email or browser E2E results.
+
+### Historical Verification
 
 The backend suite passed 240 tests across 44 suites on 28 October 2026, including
 six tests for the deterministic monthly dataset. Backend type checking, lint
 and formatting checks passed. Unit tests explicitly disable the real AI key.
 
-AWS ECS revision 108 completed a stable rollout and the official API health
+On 28 October 2026, AWS ECS revision 108 completed a stable rollout and the official API health
 endpoint returned HTTP 200. The API key is injected from AWS Secrets Manager,
 not embedded in the frontend or plaintext task-definition environment.
 See the [production check record](docs/production-check-2026-10-28.md) for
@@ -511,9 +454,9 @@ verified results and outstanding integration checks.
 
 ## Screenshots
 
-| Storefront menu                               | Login                                       | Admin dashboard                                          |
-| --------------------------------------------- | ------------------------------------------- | -------------------------------------------------------- |
-| ![Storefront menu](docs/screenshots/home.png) | ![Login screen](docs/screenshots/login.png) | ![Admin dashboard](docs/screenshots/admin-dashboard.png) |
+| Login                                       | Admin dashboard                                          |
+| ------------------------------------------- | -------------------------------------------------------- |
+| ![Login screen](docs/screenshots/login.png) | ![Admin dashboard](docs/screenshots/admin-dashboard.png) |
 
 ![Admin menu management](docs/screenshots/admin-menu.png)
 
@@ -668,8 +611,10 @@ The project includes design notes for the main engineering decisions:
 - [`docs/order-state-machine.md`](docs/order-state-machine.md) documents order
   transitions, permission rules, optimistic concurrency, and failure cases.
 - [`docs/stripe-webhook-design.md`](docs/stripe-webhook-design.md) explains
-  webhook signature verification, idempotency, payment matching, and late event
-  handling.
+  webhook claims, payment transactions, Session recovery, reconciliation,
+  pickup allocation, and notification retry limits.
+- [`docs/demo-data.md`](docs/demo-data.md) covers local seeds, daily synthetic
+  batches, duplicate protection, and historical replacement safeguards.
 - [`docs/deployment.md`](docs/deployment.md) summarizes the production topology,
   domains, environment variables, webhooks, and operational checks.
 
@@ -693,57 +638,6 @@ npm run build
 
 Run `npm run format` in either project to format its source files, or
 `npm run format:check` to check formatting without changing files.
-
-## Architecture
-
-```mermaid
-flowchart TD
-  user["Customer / Staff / Admin"] --> frontend["React frontend<br/>S3 + CloudFront"]
-  frontend -->|"/api and /socket.io requests via ALB"| api["Express API<br/>ECS Fargate"]
-  api --> mongo["MongoDB Atlas"]
-  api --> stripe["Stripe Checkout<br/>+ Webhooks"]
-  api --> resend["Resend Email"]
-  api --> google["Google OAuth"]
-  api --> s3Images["AWS S3<br/>private menu image origin"]
-  cloudfront["CloudFront CDN<br/>menu images"] --> s3Images
-  frontend -->|menu image URLs| cloudfront
-
-  github["GitHub Actions<br/>AWS deploy"] --> aws["AWS S3 + CloudFront<br/>ECR + ECS Fargate"]
-```
-
-The frontend is split around pages, domain stores, API clients, and reusable UI
-components. Cart state lives in a dedicated cart provider, while silent quote
-refreshes, user-triggered quote validation, and menu-version polling are handled
-through cart-specific hooks. Profile and auth pages keep request orchestration
-inside page hooks so UI components stay focused on rendering.
-
-The backend follows a route-controller-service-repository shape. Controllers
-handle HTTP input and status codes, services own business rules, repositories
-wrap MongoDB access, and Zod schemas validate request bodies. Stripe webhooks are
-mounted before JSON parsing with `express.raw()` so signature verification uses
-the original request body.
-
-The backend applies Helmet security headers, limits JSON request bodies to
-100 KB, and rate-limits the general API. Login and verification attempts use a
-stricter limiter, while higher-cost actions such as signup, password recovery,
-and email verification use the strictest limiter. Stripe webhooks remain outside
-the general limiter so valid provider retries are not blocked.
-
-Payment truth comes from Stripe webhooks, not the frontend success redirect. The
-frontend payment-return page validates the returned order id format and only
-routes the user to the relevant order page; order status is read back from the
-backend.
-
-Menu images are stored as CloudFront HTTPS URLs on each menu item. S3 keeps the
-original image objects, CloudFront serves public image traffic, and the React
-frontend renders the URL returned by the backend. The ECS API signs uploads and
-never stores image files on its local filesystem. Menu image source backups live
-in `docs/assets/menu-image-originals`; they are outside `frontend/public` and
-are not included in the frontend build.
-
-All monetary values are stored and transferred as integer AUD cents
-(`priceCents`, `subtotalCents`, and `totalCents`). Stripe receives
-the validated integer `priceCents` value directly as its minor-unit amount.
 
 ## Local Demo Accounts
 
