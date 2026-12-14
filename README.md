@@ -16,6 +16,9 @@ deployment-planner tests.
 [Verified locally on 14 December 2026](#testing-and-verification).
 Additionally, [9 real MongoDB integration tests](docs/mongodb-integration-tests.md)
 passed against an isolated local replica set on the same date.
+[Browser and Stripe checks verified on 15 December 2026](docs/browser-stripe-integration-tests.md)
+add 2 local Browser E2E tests and 3 test-mode Stripe API/Webhook checks; these
+do not establish hosted payment completion or Stripe-originated Webhook delivery.
 
 > **Demo, not a trading business:** Stripe is in test mode. Analytics includes
 > explicitly marked synthetic orders and simulated revenue, not commercial
@@ -24,7 +27,7 @@ passed against an isolated local replica set on the same date.
 
 ![Sydney Burger storefront with menu search, categories, AUD prices and cart controls](docs/screenshots/home.png)
 
-[Kitchen Board](docs/screenshots/kitchen-pickup-tickets.jpg) ·
+[Kitchen Board](docs/screenshots/kitchen-board.jpg) ·
 [Order History](docs/screenshots/admin-order-history.jpg) ·
 [Admin & AI Brief](docs/screenshots/ai-daily-brief.jpg)
 
@@ -482,6 +485,11 @@ A separate [MongoDB integration suite](docs/mongodb-integration-tests.md) passed
 unique-index races, conditional claims, lease-token fencing, and atomic
 order/pickup/Outbox commit and rollback. It does not verify Stripe or browser E2E.
 
+On 15 December 2026, [2 local Browser E2E tests and 3 Stripe integration checks](docs/browser-stripe-integration-tests.md)
+passed. The browser exercises real local UI/API/database and Socket.IO flows.
+Stripe checks use real test-mode Session APIs plus locally signed Webhook
+fixtures; hosted card payment and provider-originated delivery remain unverified.
+
 ### Historical Verification
 
 The backend suite passed 240 tests across 44 suites on 28 October 2026, including
@@ -504,49 +512,39 @@ verified results and outstanding integration checks.
 
 ### Orders Console
 
-Responsive views captured on 14 December 2026 using refreshed synthetic orders.
-Kitchen uses short pickup numbers and explicit preparation/collection actions;
-order history has status/date filters beneath the independent global search.
+Kitchen, Order History, AI Daily Brief, and AI Operations Follow-Up were
+captured in the same 1440 × 1000 Chrome viewport using local synthetic orders.
+
+#### Kitchen Board
+
+![Desktop kitchen board with New, Preparing, and Ready tickets and their next actions](docs/screenshots/kitchen-board.jpg)
+
+#### Order History
+
+![Desktop order history with global search, order status, and date filters](docs/screenshots/admin-order-history.jpg)
 
 <details>
-<summary>Today's pickup-number tickets (cropped responsive view)</summary>
+<summary>Kitchen Board on a narrow screen</summary>
 
-![Pickup numbers 101 to 103 with preparation and collection actions](docs/screenshots/kitchen-pickup-tickets.jpg)
-
-[Full kitchen queue](docs/screenshots/admin-orders.jpg), including older retained
-orders outside the dedicated synthetic-data replacement scope.
-
-</details>
-
-<details>
-<summary>Order history and filters (responsive view)</summary>
-
-![Order history with search, status and date filters](docs/screenshots/admin-order-history.jpg)
+![Narrow kitchen layout with pickup tickets stacked vertically](docs/screenshots/kitchen-pickup-tickets.jpg)
 
 </details>
 
 ### AI Daily Brief
 
-Captured on 14 December 2026 after generating the brief for 13 December's
-synthetic orders. The panel combines deterministic metrics and operational
-attention cards; this screenshot alone does not establish whether model output
-or the supported fallback supplied the narrative. Recommendations are checks,
-not verified causes of business outcomes.
-
-<details>
-<summary>Daily brief with metrics and operational attention</summary>
+The dashboard combines prior-day metrics with operational attention cards. The
+local demo used the app's deterministic fallback to generate the focus areas
+and next checks.
 
 ![Daily brief over synthetic orders with revenue, order count and next checks](docs/screenshots/ai-daily-brief.jpg)
 
-</details>
-
 ### AI Operations Follow-Up
 
-Actual admin result over synthetic orders: model, selected tools, latency and
-metric-backed attention cards. Recommendations remain hypotheses to check,
-not proof of a checkout or payment-system defect.
+The local demo used the app's deterministic fallback to summarize cancelled
+orders. The panel shows the selected payment and order tools, run latency,
+order evidence, and a suggested next check.
 
-![AI operations follow-up showing gpt-4o-mini, payment and order tools, and cancellation evidence](docs/screenshots/ai-operations-insights.png)
+![Desktop AI operations follow-up with selected payment and order tools and cancelled order evidence](docs/screenshots/ai-operations-insights.png)
 
 ## Local Setup
 
@@ -676,6 +674,8 @@ The project includes design notes for the main engineering decisions:
   batches, duplicate protection, and historical replacement safeguards.
 - [`docs/mongodb-integration-tests.md`](docs/mongodb-integration-tests.md) records
   isolated real-database tests, reproduction steps and evidence boundaries.
+- [`docs/browser-stripe-integration-tests.md`](docs/browser-stripe-integration-tests.md)
+  records local Browser E2E and test-mode Stripe checks, with provider-delivery limitations.
 - [`docs/deployment.md`](docs/deployment.md) summarizes the production topology,
   domains, environment variables, webhooks, and operational checks.
 

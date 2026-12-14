@@ -11,6 +11,19 @@ import { setTimeout as delay } from 'node:timers/promises';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
 const { mongo } = require('mongoose');
+const suite = process.argv[2] ?? 'mongo';
+const files = {
+  mongo: 'integration/payment.integration.ts',
+  browser: 'integration/browser.e2e.ts',
+  stripe: 'integration/stripe.integration.ts',
+};
+if (!Object.hasOwn(files, suite)) throw new Error('Unknown integration suite');
+const stripeKey = suite === 'stripe' ? process.env.STRIPE_TEST_SECRET_KEY : '';
+if (suite === 'stripe' && !stripeKey?.startsWith('sk_test_')) {
+  throw new Error(
+    'Stripe integration requires explicit STRIPE_TEST_SECRET_KEY=sk_test_...; live keys are refused',
+  );
+}
 const server = createServer();
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -107,13 +120,7 @@ try {
   );
   child = spawn(
     process.execPath,
-    [
-      '--import',
-      'tsx',
-      '--test',
-      '--test-concurrency=1',
-      'integration/payment.integration.ts',
-    ],
+    ['--import', 'tsx', '--test', '--test-concurrency=1', files[suite]],
     {
       cwd: root,
       stdio: 'inherit',
@@ -121,7 +128,9 @@ try {
         ...process.env,
         NODE_ENV: 'test',
         OPENAI_API_KEY: '',
-        STRIPE_SECRET_KEY: '',
+        STRIPE_SECRET_KEY: stripeKey,
+        STRIPE_TEST_SECRET_KEY: suite === 'stripe' ? stripeKey : '',
+        BURGER_INTEGRATION_SUITE: suite,
         RESEND_API_KEY: '',
         MONGO_URI: `${base}/burger_integration?replicaSet=burger-integration`,
         BURGER_INTEGRATION_URI: `${base}/burger_integration?replicaSet=burger-integration`,
