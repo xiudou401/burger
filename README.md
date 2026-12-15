@@ -11,15 +11,12 @@ recent orders while staff manage orders and menu changes.
 - **Live Demo (AWS):** [https://www.sydneyburger.com](https://www.sydneyburger.com)
 - **Backend API (AWS):** [https://api.sydneyburger.com/api/health](https://api.sydneyburger.com/api/health)
 
-**573 automated tests passed** - 343 backend, 220 frontend, and 10
-deployment-planner tests.
-[Verified locally on 14 December 2026](#testing-and-verification).
-Additionally, [9 real MongoDB integration tests](docs/mongodb-integration-tests.md)
-passed against an isolated local replica set on the same date.
-[Browser and Stripe checks verified on 15 December 2026](docs/browser-stripe-integration-tests.md)
-add 2 local Browser E2E tests and 3 test-mode Stripe API/Webhook checks; these
-are separate from the [manual hosted Checkout-to-kitchen verification](docs/stripe-checkout-e2e-2026-12-15.md)
-completed on the same date using Stripe Sandbox and official Webhook delivery.
+**587 automated tests and integration checks passed** - 573 baseline tests,
+9 real MongoDB integration tests, 2 browser E2E tests, and 3 Stripe integration
+checks. Verified locally on 14-15 December 2026.
+
+The AWS-hosted Stripe Sandbox Checkout-to-kitchen flow was also manually verified.
+[Testing and verification details](#testing-and-verification).
 
 > **Demo, not a trading business:** Stripe is in test mode. Analytics includes
 > explicitly marked synthetic orders and simulated revenue, not commercial
@@ -34,13 +31,16 @@ completed on the same date using Stripe Sandbox and official Webhook delivery.
 
 ## Contents
 
+- [Project Walkthrough](#project-walkthrough)
 - [Portfolio Highlights](#portfolio-highlights)
 - [Engineering Challenges](#engineering-challenges)
 - [Checkout and Payment Flows](#checkout-and-payment-flows)
 - [Tech Stack](#tech-stack)
 - [System Architecture](#system-architecture)
+- [Core Features](#core-features)
 - [Frontend Highlights](#frontend-highlights)
 - [Admin Order Console](#admin-order-console)
+- [Admin Analytics Foundation](#admin-analytics-foundation)
 - [Payment Reliability](#payment-reliability)
 - [Realtime Operations](#realtime-operations)
 - [AI Operations Insight Agent](#ai-operations-insight-agent)
@@ -179,17 +179,18 @@ for concurrency and recovery branches.
 
 ## Tech Stack
 
-| Area     | Stack                                                                                 |
-| -------- | ------------------------------------------------------------------------------------- |
-| Frontend | React 19, TypeScript, React Router, CSS Modules, Vite, Socket.IO client               |
-| Backend  | Node.js, Express, TypeScript, Mongoose, Zod                                           |
-| Database | MongoDB                                                                               |
-| Payments | Stripe Checkout, Stripe webhook signature verification                                |
-| Auth     | Email/password, Google OAuth, JWT access tokens, HttpOnly refresh-cookie sessions     |
-| AI/Ops   | OpenAI gpt-4o-mini, Zod response validation, deterministic fallback, AgentRun logging |
-| Assets   | AWS S3 private origin, CloudFront menu image CDN                                      |
-| Testing  | Jest, Vitest, React Testing Library, ts-jest                                          |
-| Tooling  | Stripe CLI, npm scripts, GitHub Actions                                               |
+| Area                      | Stack                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| Frontend                  | React 19, TypeScript, React Router, CSS Modules, Vite, Socket.IO client               |
+| Backend                   | Node.js, Express, TypeScript, Mongoose, Zod                                           |
+| Database                  | MongoDB                                                                               |
+| Payments                  | Stripe Checkout, Stripe webhook signature verification                                |
+| Auth                      | Email/password, Google OAuth, JWT access tokens, HttpOnly refresh-cookie sessions     |
+| AI/Ops                    | OpenAI gpt-4o-mini, Zod response validation, deterministic fallback, AgentRun logging |
+| Assets                    | AWS S3 private origin, CloudFront menu image CDN                                      |
+| Unit & Component Testing  | Jest, Vitest, React Testing Library                                                   |
+| Integration & E2E Testing | Playwright, MongoDB replica-set integration tests, Stripe test-mode API checks        |
+| Tooling                   | Stripe CLI, npm scripts, GitHub Actions                                               |
 
 ## System Architecture
 
@@ -312,8 +313,8 @@ The admin dashboard includes deterministic analytics over saved order records.
 `GET /api/admin/dashboard/analytics?range=7d` uses MongoDB aggregation to
 calculate revenue, order counts, average order value, category sales, top
 items, lower-selling items, and payment status counts. These metrics are
-computed by the backend rather than the AI layer, giving future admin AI
-insights a verified data foundation to explain.
+computed by the backend rather than the AI layer, providing a deterministic
+data foundation for the AI operations insight agent.
 
 Analytics uses the restaurant's `Australia/Sydney` business day for today
 metrics. Revenue, paid order counts, category sales, and item sales are
@@ -452,25 +453,10 @@ not automatically change menu items, prices, payments, refunds, or orders. If
 the same verified analytics and run logging, so the demo remains usable without
 external AI spend.
 
-## Live Demo Notes
-
-- Stripe runs in test mode and does not create real charges.
-- Google sign-in and session persistence after refresh were manually verified
-  on the official www/api domains.
-- On 28 October 2026, 392 marked synthetic orders were added for the preceding
-  30 complete Sydney dates. All 84 pre-existing orders were preserved; repeat
-  application inserted and modified nothing. See the
-  [dataset record](docs/demo-month-dataset-2026-10-28.md) for its boundaries.
-- AI monthly analysis, daily briefs and an admin follow-up were verified using
-  `gpt-4o-mini`. These demonstrate analysis of a portfolio dataset, not real
-  business performance or proven causes of customer behaviour.
-- Full signed Stripe Checkout-to-order reconciliation, email delivery and
-  authenticated realtime notification flows were not reverified in the
-  28 October 2026 production check. This is a historical verification boundary,
-  not a statement about later checks. Unit tests do not replace integration checks.
-- One live AI brief exceeded the four-card response limit and was rejected by
-  schema validation; a retry succeeded. Tighter provider output constraints
-  remain a known reliability improvement, not a completed fix.
+**Known limitation:** Model output can still violate the response schema,
+including the four-card limit. Validation rejects invalid output, but tighter
+provider output constraints remain an outstanding reliability improvement.
+Insights explain portfolio data, not proven causes of customer behaviour.
 
 ## Testing and Verification
 
@@ -494,17 +480,9 @@ confirmed Sandbox payment, official completed Event processing, AWS Webhook HTTP
 200 and the same paid order in Kitchen New. This is one dated manual result,
 not automated full-payment coverage or a live-money sale.
 
-### Historical Verification
-
-The backend suite passed 240 tests across 44 suites on 28 October 2026, including
-six tests for the deterministic monthly dataset. Backend type checking, lint
-and formatting checks passed. Unit tests explicitly disable the real AI key.
-
-On 28 October 2026, AWS ECS revision 108 completed a stable rollout and the official API health
-endpoint returned HTTP 200. The API key is injected from AWS Secrets Manager,
-not embedded in the frontend or plaintext task-definition environment.
-See the [production check record](docs/production-check-2026-10-28.md) for
-verified results and outstanding integration checks.
+Historical deployment, authentication and AI checks are retained in the
+[28 October production record](docs/production-check-2026-10-28.md), with synthetic
+data and AI validation results in the [dataset record](docs/demo-month-dataset-2026-10-28.md).
 
 ## Screenshots
 
@@ -709,6 +687,25 @@ Run `npm run format` in either project to format its source files, or
 For real database integration tests, install local `mongod` and run
 `npm --prefix backend run test:integration` from the repository root. The runner
 creates and removes its own isolated replica set; it never uses the production URI.
+
+Browser E2E and Stripe integration checks also require local `mongod`. Run from
+the repository root:
+
+```bash
+# Install the browser once, then run local browser E2E tests.
+cd backend
+npx playwright install chromium
+cd ..
+npm --prefix backend run test:e2e
+
+# Requires STRIPE_TEST_SECRET_KEY supplied securely in the environment.
+npm --prefix backend run test:stripe
+```
+
+Stripe checks call real test-mode APIs; the runner rejects missing or live keys
+and does not automatically load a key from `.env`. See the
+[Browser and Stripe testing guide](docs/browser-stripe-integration-tests.md)
+for prerequisites, the installed-Chrome alternative and verification boundaries.
 
 ## Local Demo Accounts
 
