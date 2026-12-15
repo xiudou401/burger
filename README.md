@@ -47,9 +47,12 @@ The AWS-hosted Stripe Sandbox Checkout-to-kitchen flow was also manually verifie
 - [Testing and Verification](#testing-and-verification)
 - [Screenshots](#screenshots)
 - [Local Setup](#local-setup)
+- [Environment Configuration](#environment-configuration)
 - [AWS Deployment](#aws-deployment)
 - [Technical Design Docs](#technical-design-docs)
 - [Test Commands](#test-commands)
+- [Local Demo Accounts](#local-demo-accounts)
+- [Stripe Test Card](#stripe-test-card)
 
 ## Project Walkthrough
 
@@ -95,16 +98,17 @@ bounded AI explanations. See the screenshots below for restricted admin views.
 
 ## Engineering Challenges
 
-| Problem                                         | Approach                                                                                         | Design / automated evidence                                                                                                                              |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Concurrent or interrupted checkout preparation  | Persisted keys, conditional creation claims, leases and bounded Session recovery                 | [Design](docs/stripe-webhook-design.md#checkout-concurrency-and-recovery) / [service tests](backend/src/services/order.service.test.ts)                  |
-| Duplicate Webhooks or missed payment updates    | Token-scoped event claims and periodic order reconciliation                                      | [Design](docs/stripe-webhook-design.md#idempotency) / [claim tests](backend/src/repositories/stripe-webhook-event.repository.test.ts)                    |
-| Payment updates and notification tasks diverge  | Commit paid order, pickup number and unique Outbox task together; retry notifications separately | [Design](docs/stripe-webhook-design.md#reconciliation-and-session-recovery) / [Outbox tests](backend/src/repositories/outbox-event.repository.test.ts)   |
-| Async UI results no longer match user intent    | Request cancellation, stale-response guards, menu deduplication and single-flight auth refresh   | [Menu tests](frontend/src/hooks/useInfiniteMenuItems.test.tsx) / [refresh tests](frontend/src/api/request.test.ts)                                       |
-| Staff overwrite another employee's order change | Version-checked conditional updates and explicit conflict handling                               | [State machine](docs/order-state-machine.md) / [service tests](backend/src/services/order.service.test.ts)                                               |
-| Socket disconnects hide newer order state       | REST refresh on events/reconnect and disconnected polling                                        | [Flow](#order-synchronisation-and-connection-recovery) / [customer page tests](frontend/src/pages/hooks/useOrderDetailsPage.test.tsx)                    |
-| Menu prices change during cart validation       | MongoDB snapshot transaction, version-aware quotes and explicit price-change review              | [Snapshot tests](backend/src/services/cart.service.test.ts) / [quote validation tests](frontend/src/store/cart/hooks/useQuoteValidationRequest.test.tsx) |
-| AI-generated insights may be unreliable         | Deterministic analytics, bounded read-only tools, Zod validation and fallback                    | [AI design](#ai-operations-insight-agent) / [insight tests](backend/src/services/admin-insight.service.test.ts)                                          |
+| Problem                                                 | Approach                                                                                         | Design / automated evidence                                                                                                                              |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Concurrent or interrupted checkout preparation          | Persisted keys, conditional creation claims, leases and bounded Session recovery                 | [Design](docs/stripe-webhook-design.md#checkout-concurrency-and-recovery) / [service tests](backend/src/services/order.service.test.ts)                  |
+| Duplicate Webhooks or missed payment updates            | Token-scoped event claims and periodic order reconciliation                                      | [Design](docs/stripe-webhook-design.md#idempotency) / [claim tests](backend/src/repositories/stripe-webhook-event.repository.test.ts)                    |
+| Payment updates and notification tasks diverge          | Commit paid order, pickup number and unique Outbox task together; retry notifications separately | [Design](docs/stripe-webhook-design.md#reconciliation-and-session-recovery) / [Outbox tests](backend/src/repositories/outbox-event.repository.test.ts)   |
+| Async UI results no longer match user intent            | Request cancellation, stale-response guards, menu deduplication and single-flight auth refresh   | [Menu tests](frontend/src/hooks/useInfiniteMenuItems.test.tsx) / [refresh tests](frontend/src/api/request.test.ts)                                       |
+| Staff overwrite another employee's order change         | Version-checked conditional updates and explicit conflict handling                               | [State machine](docs/order-state-machine.md) / [service tests](backend/src/services/order.service.test.ts)                                               |
+| Socket disconnects hide newer order state               | REST refresh on events/reconnect and disconnected polling                                        | [Flow](#order-synchronisation-and-connection-recovery) / [customer page tests](frontend/src/pages/hooks/useOrderDetailsPage.test.tsx)                    |
+| Menu prices change during cart validation               | MongoDB snapshot transaction, version-aware quotes and explicit price-change review              | [Snapshot tests](backend/src/services/cart.service.test.ts) / [quote validation tests](frontend/src/store/cart/hooks/useQuoteValidationRequest.test.tsx) |
+| AI-generated insights may be unreliable                 | Deterministic analytics, bounded read-only tools, Zod validation and fallback                    | [AI design](#ai-operations-insight-agent) / [insight tests](backend/src/services/admin-insight.service.test.ts)                                          |
+| Unnecessary service deployments and superseded releases | Per-service deployment baselines, independent jobs, CI gates and stale-release protection        | [AWS deployment design](docs/aws-deployment.md) / [deployment-planner tests](.github/scripts/deployment-targets.test.mjs)                                |
 
 The linked tests exercise specific cases, often with mocked dependencies.
 [Real MongoDB integration tests](docs/mongodb-integration-tests.md) additionally
@@ -179,18 +183,19 @@ for concurrency and recovery branches.
 
 ## Tech Stack
 
-| Area                      | Stack                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------- |
-| Frontend                  | React 19, TypeScript, React Router, CSS Modules, Vite, Socket.IO client               |
-| Backend                   | Node.js, Express, TypeScript, Mongoose, Zod                                           |
-| Database                  | MongoDB                                                                               |
-| Payments                  | Stripe Checkout, Stripe webhook signature verification                                |
-| Auth                      | Email/password, Google OAuth, JWT access tokens, HttpOnly refresh-cookie sessions     |
-| AI/Ops                    | OpenAI gpt-4o-mini, Zod response validation, deterministic fallback, AgentRun logging |
-| Assets                    | AWS S3 private origin, CloudFront menu image CDN                                      |
-| Unit & Component Testing  | Jest, Vitest, React Testing Library                                                   |
-| Integration & E2E Testing | Playwright, MongoDB replica-set integration tests, Stripe test-mode API checks        |
-| Tooling                   | Stripe CLI, npm scripts, GitHub Actions                                               |
+| Area                        | Stack                                                                                 |
+| --------------------------- | ------------------------------------------------------------------------------------- |
+| Frontend                    | React 19, TypeScript, React Router, CSS Modules, Vite, Socket.IO client               |
+| Backend                     | Node.js, Express, TypeScript, Mongoose, Zod                                           |
+| Database                    | MongoDB                                                                               |
+| Payments                    | Stripe Checkout, Stripe webhook signature verification                                |
+| Auth                        | Email/password, Google OAuth, JWT access tokens, HttpOnly refresh-cookie sessions     |
+| AI/Ops                      | OpenAI gpt-4o-mini, Zod response validation, deterministic fallback, AgentRun logging |
+| Assets                      | AWS S3 private origin, CloudFront menu image CDN                                      |
+| Unit & Component Testing    | Jest, Vitest, React Testing Library                                                   |
+| Integration & E2E Testing   | Playwright, MongoDB replica-set integration tests, Stripe test-mode API checks        |
+| Infrastructure & Deployment | AWS ECS Fargate, ECR, ALB, S3, CloudFront, Docker, GitHub Actions                     |
+| Tooling                     | Stripe CLI, npm scripts                                                               |
 
 ## System Architecture
 
