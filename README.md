@@ -18,7 +18,8 @@ Additionally, [9 real MongoDB integration tests](docs/mongodb-integration-tests.
 passed against an isolated local replica set on the same date.
 [Browser and Stripe checks verified on 15 December 2026](docs/browser-stripe-integration-tests.md)
 add 2 local Browser E2E tests and 3 test-mode Stripe API/Webhook checks; these
-do not establish hosted payment completion or Stripe-originated Webhook delivery.
+are separate from the [manual hosted Checkout-to-kitchen verification](docs/stripe-checkout-e2e-2026-12-15.md)
+completed on the same date using Stripe Sandbox and official Webhook delivery.
 
 > **Demo, not a trading business:** Stripe is in test mode. Analytics includes
 > explicitly marked synthetic orders and simulated revenue, not commercial
@@ -488,7 +489,10 @@ order/pickup/Outbox commit and rollback. It does not verify Stripe or browser E2
 On 15 December 2026, [2 local Browser E2E tests and 3 Stripe integration checks](docs/browser-stripe-integration-tests.md)
 passed. The browser exercises real local UI/API/database and Socket.IO flows.
 Stripe checks use real test-mode Session APIs plus locally signed Webhook
-fixtures; hosted card payment and provider-originated delivery remain unverified.
+fixtures. A separate [manual AWS-hosted checkout verification](docs/stripe-checkout-e2e-2026-12-15.md)
+confirmed Sandbox payment, official completed Event processing, AWS Webhook HTTP
+200 and the same paid order in Kitchen New. This is one dated manual result,
+not automated full-payment coverage or a live-money sale.
 
 ### Historical Verification
 
@@ -676,6 +680,8 @@ The project includes design notes for the main engineering decisions:
   isolated real-database tests, reproduction steps and evidence boundaries.
 - [`docs/browser-stripe-integration-tests.md`](docs/browser-stripe-integration-tests.md)
   records local Browser E2E and test-mode Stripe checks, with provider-delivery limitations.
+- [`docs/stripe-checkout-e2e-2026-12-15.md`](docs/stripe-checkout-e2e-2026-12-15.md)
+  records a manual hosted Sandbox payment, official Webhook processing and kitchen receipt.
 - [`docs/deployment.md`](docs/deployment.md) summarizes the production topology,
   domains, environment variables, webhooks, and operational checks.
 
