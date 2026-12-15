@@ -77,7 +77,9 @@ Stripe account; the temporary local orders are removed with the database.
 
 ## Boundaries
 
-- No hosted Checkout card-entry/paid completion test was performed.
+- These automated suites do not perform hosted Checkout card-entry/paid completion.
+  A separate [manual verification on 15 December 2026](stripe-checkout-e2e-2026-12-15.md)
+  covers one hosted Sandbox payment, official notification and kitchen receipt.
 - Locally signed fixtures do not prove Stripe-originated Webhook delivery,
   provider retry schedules, forwarding configuration or production endpoint setup.
 - Browser E2E does not cover Google OAuth, Resend delivery, every permission,
