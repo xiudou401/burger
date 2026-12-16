@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import RequirePermission from './RequirePermission';
 import { useAuth } from '../../store/auth/hooks/useAuth';
 import type { AuthContextValue } from '../../store/auth/auth-context';
@@ -133,4 +134,34 @@ describe('RequirePermission', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText('Admin orders')).not.toBeInTheDocument();
   });
+
+  test.each([false, true])(
+    'settles revalidation under StrictMode when failure is %s',
+    async (fails) => {
+      const revalidateSession = fails
+        ? vi.fn().mockRejectedValue(new Error('Account disabled'))
+        : vi.fn().mockResolvedValue(user('admin'));
+      const auth = {
+        ...baseAuth,
+        isAuthenticated: true,
+        user: user('admin'),
+        revalidateSession,
+      };
+      vi.mocked(useAuth).mockImplementation((selector) => selector(auth));
+
+      render(
+        <StrictMode>
+          <RequirePermission permission="view_orders" />
+        </StrictMode>,
+      );
+
+      expect(
+        await screen.findByText(
+          fails ? 'Navigate to /admin/login' : 'Admin orders',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(revalidateSession).toHaveBeenCalledTimes(1);
+    },
+  );
 });

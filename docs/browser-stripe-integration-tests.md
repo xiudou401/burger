@@ -7,6 +7,24 @@ Google Chrome 158.0.8127.108 on macOS ARM64.
 
 ## Browser E2E
 
+The independent `Browser E2E` job in [CI](../.github/workflows/ci.yml) runs the
+two existing tests on pull requests and pushes to `main`. It installs the locked
+Playwright Chromium browser with Linux dependencies and uses a temporary MongoDB
+7.0.11 replica set plus local Express/Vite servers. No production secrets are
+supplied. The job has a 20-minute timeout and retains failure logs and available
+screenshots for seven days. Final open-page screenshots are captured before
+teardown on a best-effort basis, including after test failures; a hard process
+termination may prevent capture. The first hosted run remains to be verified.
+Stripe API checks are not run in CI.
+
+Local recheck on 17 December 2026: both browser tests passed with installed
+Chrome 159.0.8154.59 after fixing a StrictMode permission-guard revalidation
+subscription that could leave the admin page stuck restoring its session.
+Focused component tests cover successful and failed revalidation under
+StrictMode. Staff navigation now uses the real Orders link, and teardown saves
+final page screenshots before closing contexts. This local result does not
+replace the first Linux GitHub Actions run.
+
 Prerequisites: repository dependencies, local `mongod`, and a Playwright browser.
 
 ```bash

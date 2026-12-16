@@ -7,6 +7,136 @@ on:
       - main
 
 jobs:
+  mongodb-integration:
+    name: MongoDB integration
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      MONGODB_VERSION: 7.0.11
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            shared/package-lock.json
+            backend/package-lock.json
+
+      - name: Build shared package
+        working-directory: shared
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install pinned MongoDB server
+        run: |
+          archive="mongodb-linux-x86_64-ubuntu2204-${MONGODB_VERSION}.tgz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://fastdl.mongodb.org/linux/${archive}" \
+            --output "${RUNNER_TEMP}/${archive}"
+          printf '%s  %s\n' \
+            'ea10857bb4b425a9525497710ad2bbb305d9ffeb52d0714f27dc30ec97d4b57e' \
+            "${RUNNER_TEMP}/${archive}" | sha256sum --check
+          mkdir -p "${RUNNER_TEMP}/mongodb"
+          tar -xzf "${RUNNER_TEMP}/${archive}" \
+            --strip-components=1 -C "${RUNNER_TEMP}/mongodb"
+          echo "MONGOD_BINARY=${RUNNER_TEMP}/mongodb/bin/mongod" >> "$GITHUB_ENV"
+          "${RUNNER_TEMP}/mongodb/bin/mongod" --version
+
+      - name: Run real MongoDB integration tests
+        run: |
+          set -o pipefail
+          npm --prefix backend run test:integration 2>&1 | tee mongodb-integration.log
+
+      - name: Preserve failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mongodb-integration-failure
+          path: mongodb-integration.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  browser-e2e:
+    name: Browser E2E
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      MONGODB_VERSION: 7.0.11
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            shared/package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Build shared package
+        working-directory: shared
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install application dependencies
+        run: |
+          npm --prefix backend ci
+          npm --prefix frontend ci
+
+      - name: Install Chromium and system dependencies
+        working-directory: backend
+        run: npx playwright install --with-deps chromium
+
+      - name: Install pinned MongoDB server
+        run: |
+          archive="mongodb-linux-x86_64-ubuntu2204-${MONGODB_VERSION}.tgz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://fastdl.mongodb.org/linux/${archive}" \
+            --output "${RUNNER_TEMP}/${archive}"
+          printf '%s  %s\n' \
+            'ea10857bb4b425a9525497710ad2bbb305d9ffeb52d0714f27dc30ec97d4b57e' \
+            "${RUNNER_TEMP}/${archive}" | sha256sum --check
+          mkdir -p "${RUNNER_TEMP}/mongodb"
+          tar -xzf "${RUNNER_TEMP}/${archive}" \
+            --strip-components=1 -C "${RUNNER_TEMP}/mongodb"
+          echo "MONGOD_BINARY=${RUNNER_TEMP}/mongodb/bin/mongod" >> "$GITHUB_ENV"
+          "${RUNNER_TEMP}/mongodb/bin/mongod" --version
+
+      - name: Run browser E2E tests
+        run: |
+          set -o pipefail
+          npm --prefix backend run test:e2e 2>&1 | tee browser-e2e.log
+
+      - name: Preserve failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-failure
+          path: |
+            browser-e2e.log
+            backend/test-results/e2e/
+          if-no-files-found: ignore
+          retention-days: 7
+
   backend:
     name: Backend build
     runs-on: ubuntu-latest

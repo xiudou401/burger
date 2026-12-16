@@ -23,8 +23,21 @@ its temporary database directory after stopping its child processes. No seed,
 production configuration, Stripe API, email provider or OpenAI API is needed.
 
 Tests live outside Jest's `src/**/*.test.ts` pattern, so the existing unit-suite
-count is unchanged. CI does not automatically run this optional suite yet;
-its badge must not be interpreted as evidence of a MongoDB integration run.
+count is unchanged.
+
+## Continuous Integration
+
+The `MongoDB integration` job in [CI](../.github/workflows/ci.yml) runs this suite
+on pull requests and pushes to `main`, independently of the unit/build jobs.
+It uses Node.js 22, Ubuntu 22.04 and a pinned MongoDB 7.0.11 server binary.
+The existing runner starts its own temporary replica set; no production URI
+or Stripe, AWS, email or AI secrets are supplied. The job has a 15-minute timeout
+and retains the test failure log for seven days.
+
+This workflow configuration is not itself a successful hosted-run record.
+After its first successful GitHub run, `MongoDB integration` can be selected
+as a required status check in the repository's branch rules. Browser E2E runs
+in its own CI job; Stripe API checks remain a separate local suite.
 
 ## Verified on 14 December 2026
 
@@ -33,6 +46,10 @@ its badge must not be interpreted as evidence of a MongoDB integration run.
 - `typecheck:integration`, normal backend typecheck, lint and format checks passed.
 - A missing `mongod` executable was also checked: the runner failed with an
   explicit prerequisite error instead of connecting to another database.
+
+Local recheck on 17 December 2026: all nine tests and integration typechecking
+passed again; the runner stopped MongoDB and removed its temporary directory.
+The Linux CI job still requires its first hosted run after this change is pushed.
 
 | Real database scenario                        | Observed assertion                                                                                |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------- |

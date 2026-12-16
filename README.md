@@ -476,6 +476,10 @@ A separate [MongoDB integration suite](docs/mongodb-integration-tests.md) passed
 9 tests on 14 December 2026 using a real temporary replica set. It verifies
 unique-index races, conditional claims, lease-token fencing, and atomic
 order/pickup/Outbox commit and rollback. It does not verify Stripe or browser E2E.
+The `MongoDB integration` CI job runs this suite on pull requests and `main`
+pushes using an isolated temporary replica set, without production secrets.
+The independent `Browser E2E` job also runs the two local browser tests on those
+events; real Stripe API checks remain explicitly invoked local tests.
 
 On 15 December 2026, [2 local Browser E2E tests and 3 Stripe integration checks](docs/browser-stripe-integration-tests.md)
 passed. The browser exercises real local UI/API/database and Socket.IO flows.
@@ -627,6 +631,37 @@ The live demo uses AWS. The deployment is documented
 in [`docs/aws-deployment.md`](docs/aws-deployment.md), with the frontend
 to S3 + CloudFront and the backend to ECS Fargate through ECR and an Application
 Load Balancer.
+
+### CI and Deployment Gates
+
+```mermaid
+flowchart TD
+  trigger["Pull request / push to main"] --> backend["Backend build<br/>343 tests"]
+  trigger --> frontend["Frontend test and build<br/>222 frontend + 10 planner tests"]
+  trigger --> mongo["MongoDB integration<br/>9 real database tests"]
+  trigger --> browser["Browser E2E<br/>2 cross-layer tests"]
+  backend --> result{"Entire CI workflow succeeded?"}
+  frontend --> result
+  mongo --> result
+  browser --> result
+  result -->|No| stop["No automatic deployment"]
+  result -->|Yes| eligible{"Push to latest main commit?"}
+  eligible -->|No: PR or superseded commit| stop
+  eligible -->|Yes| planner["Plan changed services against deployment baselines"]
+  planner --> release["Deploy selected services to AWS; skip unchanged services"]
+```
+
+The four CI jobs have no dependencies on one another and can run in parallel,
+subject to runner availability. The configured suites currently total **586
+tests/checks**: 343 backend, 222 frontend, 10 deployment-planner, 9 MongoDB and
+2 Browser E2E. The three Stripe API checks remain local, explicitly invoked
+tests. This count describes the configured suites, not a completed hosted run;
+the new integration jobs still need their first GitHub Actions verification.
+
+Automatic deployment requires the entire CI workflow to succeed, so a failed
+MongoDB or Browser E2E job blocks it. Preventing a PR from merging is a separate
+repository setting: configure all four job names as required status checks in
+the branch rules after their first successful run.
 
 The `Deploy AWS` GitHub Actions workflow automatically selects changed services
 after the push-triggered `CI` workflow succeeds on the latest `main` commit.
