@@ -160,6 +160,18 @@ before(async () => {
   console.log(`E2E browser: ${browser.version()}`);
 });
 after(async () => {
+  for (const [contextIndex, context] of contexts.entries()) {
+    for (const [pageIndex, page] of context.pages().entries()) {
+      try {
+        await page.screenshot({
+          path: path.join(artifacts, `final-${contextIndex}-${pageIndex}.png`),
+          timeout: 3000,
+        });
+      } catch (error) {
+        console.warn('Could not capture final E2E page state:', error);
+      }
+    }
+  }
   await Promise.all(contexts.map((c) => c.close()));
   await browser?.close();
   if (vite && vite.exitCode === null && vite.signalCode === null) {
@@ -233,7 +245,7 @@ test(
       .waitFor();
     const staff = await (await context()).newPage();
     await login(staff, true);
-    await staff.goto(`${origin}/admin/orders`);
+    await staff.getByRole('link', { name: 'Orders', exact: true }).click();
     await staff
       .getByRole('button', { name: 'Start preparing', exact: true })
       .click();

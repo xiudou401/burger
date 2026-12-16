@@ -14,22 +14,23 @@ const RequirePermission = ({ permission }: RequirePermissionProps) => {
   const isAuthLoading = useAuth((ctx) => ctx.isAuthLoading);
   const revalidateSession = useAuth((ctx) => ctx.revalidateSession);
   const location = useLocation();
-  const hasRevalidatedRef = useRef(false);
+  const revalidationRef = useRef<Promise<unknown> | null>(null);
   const [isRevalidating, setIsRevalidating] = useState(false);
   const [didRevalidationFail, setDidRevalidationFail] = useState(false);
 
   useEffect(() => {
-    if (isAuthLoading || !isAuthenticated || hasRevalidatedRef.current) {
+    if (isAuthLoading || !isAuthenticated) {
       return;
     }
 
     let isActive = true;
 
-    hasRevalidatedRef.current = true;
     setDidRevalidationFail(false);
     setIsRevalidating(true);
 
-    revalidateSession()
+    // Reuse the request, but subscribe again when StrictMode replays the effect.
+    revalidationRef.current ??= revalidateSession();
+    revalidationRef.current
       .catch(() => {
         if (!isActive) return;
 
