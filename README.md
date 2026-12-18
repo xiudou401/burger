@@ -31,7 +31,6 @@ The AWS-hosted Stripe Sandbox Checkout-to-kitchen flow was also manually verifie
 
 ## Contents
 
-- [Project Walkthrough](#project-walkthrough)
 - [Portfolio Highlights](#portfolio-highlights)
 - [Engineering Challenges](#engineering-challenges)
 - [Checkout and Payment Flows](#checkout-and-payment-flows)
@@ -41,7 +40,6 @@ The AWS-hosted Stripe Sandbox Checkout-to-kitchen flow was also manually verifie
 - [Frontend Highlights](#frontend-highlights)
 - [Admin Order Console](#admin-order-console)
 - [Admin Analytics Foundation](#admin-analytics-foundation)
-- [Payment Reliability](#payment-reliability)
 - [Realtime Operations](#realtime-operations)
 - [AI Operations Insight Agent](#ai-operations-insight-agent)
 - [Testing and Verification](#testing-and-verification)
@@ -53,19 +51,6 @@ The AWS-hosted Stripe Sandbox Checkout-to-kitchen flow was also manually verifie
 - [Test Commands](#test-commands)
 - [Local Demo Accounts](#local-demo-accounts)
 - [Stripe Test Card](#stripe-test-card)
-
-## Project Walkthrough
-
-1. **Customer:** browse the menu, build a cart, validate current prices, enter
-   test-mode Checkout, and view order history.
-2. **Staff:** manage orders through the kitchen workflow and maintain menu
-   availability using role-based permissions.
-3. **Admin:** inspect sales, product mix, payment outcomes and cancellations
-   over 7 or 30 days, then generate an AI brief or ask a follow-up question.
-
-The core engineering work connects these workflows: server-owned pricing,
-payment reconciliation, session recovery, realtime updates, analytics and
-bounded AI explanations. See the screenshots below for restricted admin views.
 
 ## Portfolio Highlights
 
@@ -178,8 +163,11 @@ Session or failed PaymentIntent events. Already-paid orders can repair a
 missing Outbox task, while exceptional payments require separate handling.
 Reconciliation acts on orders independently of Webhook Event claims. Email
 deduplication is bounded by the provider's idempotency window, not an unlimited
-exactly-once guarantee. See the [Stripe design notes](docs/stripe-webhook-design.md)
-for concurrency and recovery branches.
+exactly-once guarantee. Recovery workers stop with the backend process;
+unresolved payments require review rather than automatic cancellation.
+See the [Stripe design notes](docs/stripe-webhook-design.md) for concurrency
+branches and [recovery details](docs/stripe-webhook-design.md#reconciliation-and-session-recovery)
+for recovery windows, cursor scanning, pickup allocation and email retry limits.
 
 ## Tech Stack
 
@@ -262,8 +250,8 @@ order state; all monetary values use integer AUD cents. See the
 ### Admin
 
 - Invite and manage staff, control role-based access and manage customer accounts.
-- Review sales and product performance, investigate alerts and use AI daily
-  briefs and follow-up questions to identify operational checks.
+- Review sales, product performance, payment outcomes and cancellations over
+  7 or 30 days; investigate alerts with AI daily briefs and follow-up questions.
 
 ## Frontend Highlights
 
@@ -278,15 +266,13 @@ order state; all monetary values use integer AUD cents. See the
   responses.
 - Single-flight refresh logic so concurrent expired requests share one refresh
   request instead of racing the rotated refresh token.
-- Debounced background cart quote refreshes that keep displayed totals aligned
-  with backend-calculated AUD cents.
-- Explicit user-action quote validation before checkout, with menu-version
-  conflict handling and price-change notices.
+- **Quote lifecycle:** Debounced background validation keeps totals aligned
+  with backend-calculated AUD cents. Checkout reuses a valid quote or refreshes
+  it when needed, handles menu-version conflicts and pauses for price-change
+  review. Restored checkouts retain their original order snapshot and require
+  review if it differs from the displayed quote.
 - Local cart persistence so customers can leave and return without losing their
   basket.
-- Checkout reuses a valid cart quote and refreshes it when necessary. Price
-  changes pause payment for review; restored checkouts retain their original
-  order snapshot and require review if it differs from the displayed quote.
 - Confirmed payments clear only the matching saved checkout and unchanged cart,
   preserving newer carts and attempts. An older paid checkout is acknowledged
   on its order page before the customer continues with their current cart.
@@ -334,32 +320,14 @@ The dashboard also exposes deterministic analytics alerts for high cancellation
 rate, low paid-order rate, and revenue drops versus the previous period. Order
 events can trigger `analytics:alert` over the authenticated admin WebSocket
 channel so staff can see operational risks without refreshing the page.
-Admins can then investigate an alert with the AI insight agent, which reloads
-trusted analytics and active alert context before generating an evidence-based
-recommendation. Follow-up questions reuse the same grounded alert investigation
-endpoint instead of relying on unbounded chat memory. When a manager asks to see
-orders by status, the agent can call a restricted `getOrders` tool that returns
-only operational order evidence, not customer private data.
-
-The daily brief is productized for a restaurant owner rather than exposed as a
-generic model response. The backend combines deterministic daily metrics,
-active alerts, and model output into a structured `dailyBrief` payload with a
-headline, priority, focus areas, and next checks. This lets the dashboard show
-what deserves attention today without asking the owner to interpret raw charts.
+The [AI insight agent](#ai-operations-insight-agent) consumes these metrics and
+alerts; it does not calculate the dashboard's authoritative statistics.
 
 Synthetic orders support the analytics and kitchen demo without creating Stripe
 payments or sending notifications. Daily batches append data rather than
 replacing earlier orders; simulated revenue is not commercial revenue.
 See [demo data operations](docs/demo-data.md) for local seeding, scheduled
 batches, duplicate protection and replacement safeguards.
-
-## Payment Reliability
-
-Recovery workers run only while the backend is running; unresolved payments
-require review rather than automatic cancellation. Email deduplication is bounded
-by the provider's retention window, not an unlimited exactly-once guarantee.
-See [payment recovery and notification details](docs/stripe-webhook-design.md#reconciliation-and-session-recovery)
-for recovery windows, cursor scanning, pickup-number allocation and email retry limits.
 
 ## Realtime Operations
 
@@ -425,6 +393,12 @@ restricted read-only tools such as `getPaymentStats`, `getItemPerformance`,
 `getOrders`, and `getAttachmentRates`. The model can then explain what
 happened, cite the evidence, describe a likely explanation only when the data
 supports it, and recommend what the manager should check next.
+
+Daily briefs combine metrics, active alerts and model output into a structured
+`dailyBrief` with a headline, priority, focus areas and next checks. Alert
+investigations and follow-up questions reload trusted analytics and alert
+context rather than relying on unbounded chat memory. The restricted `getOrders`
+tool returns operational evidence without customer private data.
 
 Tool selection is application-controlled, not an unrestricted model-driven
 agent loop. The backend calculates the metrics; the model explains them. A
@@ -606,9 +580,8 @@ Open [http://localhost:5173](http://localhost:5173).
 ## Environment Configuration
 
 Use [`backend/.env.example`](backend/.env.example) as the source of truth for
-backend configuration. Local development requires `MONGO_URI` and a
-`JWT_SECRET` with at least 32 characters. Backend URL settings have local
-defaults and can be overridden when needed.
+available settings; the minimum local configuration is covered in
+[Local Setup](#local-setup). Optional integrations and production settings follow.
 
 Stripe Checkout requires `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`.
 Google sign-in requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Email
@@ -620,7 +593,7 @@ S3 presigned URLs for admin image uploads when `AWS_REGION` and
 `S3_MENU_IMAGES_PUBLIC_BASE_URL` can override the default CloudFront domain,
 for example when moving to a custom CDN domain.
 
-The frontend should set `VITE_API_URL` to the backend origin, for example
+In production, set `VITE_API_URL` to the backend origin, for example
 `https://api.sydneyburger.com`, when WebSocket admin events are enabled.
 REST requests can still be routed through relative `/api` rewrites, but the
 Socket.IO client needs a stable backend origin for the realtime connection.
@@ -658,19 +631,17 @@ tests/checks**: 343 backend, 222 frontend, 10 deployment-planner, 9 MongoDB and
 tests. This count describes the configured suites, not a completed hosted run;
 the new integration jobs still need their first GitHub Actions verification.
 
-Automatic deployment requires the entire CI workflow to succeed, so a failed
-MongoDB or Browser E2E job blocks it. Preventing a PR from merging is a separate
-repository setting: configure all four job names as required status checks in
-the branch rules after their first successful run.
-
 The `Deploy AWS` GitHub Actions workflow automatically selects changed services
-after the push-triggered `CI` workflow succeeds on the latest `main` commit.
-It compares each service with its own last recorded deployed commit. Frontend
-and backend jobs run independently in parallel; only backend deployment waits
+only after the entire push-triggered `CI` workflow succeeds on the latest
+`main` commit, including MongoDB and Browser E2E. Preventing PR merges is a
+separate repository setting: make all four jobs required branch status checks
+after their first successful run.
+
+Deployment planning compares each service with its own last recorded deployed
+commit. Frontend and backend jobs run independently in parallel; only backend deployment waits
 for ECS stability. Shared changes deploy both services. Documentation/test-only
-changes skip deployment when both baselines are available. Failed CI and
-superseded automatic releases do not deploy. Missing or expired deployment
-records conservatively trigger deployment, including the first optimized run.
+changes skip deployment when both baselines are available. Missing or expired
+deployment records conservatively trigger deployment, including the first optimized run.
 The manual entry point on `main` still supports `frontend` (default), `backend`,
 or `both`, and requires successful CI for the selected commit.
 Frontend deployment uploads `frontend/dist` to S3 and
