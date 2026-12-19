@@ -11,9 +11,11 @@ recent orders while staff manage orders and menu changes.
 - **Live Demo (AWS):** [https://www.sydneyburger.com](https://www.sydneyburger.com)
 - **Backend API (AWS):** [https://api.sydneyburger.com/api/health](https://api.sydneyburger.com/api/health)
 
-**587 automated tests and integration checks passed** - 573 baseline tests,
-9 real MongoDB integration tests, 2 browser E2E tests, and 3 Stripe integration
-checks. Verified locally on 14-15 December 2026.
+**586 automated tests and integration checks passed in CI** - 343 backend,
+222 frontend, 10 deployment-planner, 9 real MongoDB integration and 2 browser
+E2E checks. [Verified on 18 December 2026](https://github.com/xiudou401/burger/actions/runs/50288992003).
+Three additional Stripe test-mode API checks were verified locally on
+15 December 2026 and are not part of ordinary CI.
 
 The AWS-hosted Stripe Sandbox Checkout-to-kitchen flow was also manually verified.
 [Testing and verification details](#testing-and-verification).
@@ -282,8 +284,8 @@ order state; all monetary values use integer AUD cents. See the
 ## Admin Order Console
 
 - **Kitchen:** touch-friendly New, Preparing, and Ready queues, ordered oldest
-  first. Staff advance orders with Start preparing, Mark ready, and Complete
-  order. Status updates validate the current order version to prevent stale
+  first. Staff advance orders with Start preparing, Mark ready, and Mark
+  collected. Status updates validate the current order version to prevent stale
   actions from overwriting another staff member's changes.
 - **Order history:** defaults to completed orders placed today in the Sydney
   store timezone. A compact toolbar combines separate Completed, Cancelled,
@@ -439,12 +441,13 @@ Insights explain portfolio data, not proven causes of customer behaviour.
 
 ## Testing and Verification
 
-On 14 December 2026, local automated checks passed: **343 backend tests across
-55 suites**, **220 frontend tests across 40 files**, and **10 deployment-planner
-tests**. Both applications passed type checking, lint, formatting and production
-builds. See the [reproducible verification record](docs/verification-2026-12-14.md)
-for commands, environment, test sources and limitations. These checks use mocks
-and do not establish live Stripe, MongoDB transaction, email or browser E2E results.
+On 18 December 2026, all four jobs passed in a
+[GitHub Actions run on main](https://github.com/xiudou401/burger/actions/runs/50288992003):
+**343 backend**, **222 frontend**, **10 deployment-planner**, **9 MongoDB
+integration** and **2 Browser E2E** checks, totalling **586**. Both applications
+also passed type checking, lint, formatting and production builds. Unit and
+component tests use mocks; database and browser evidence comes from the
+separate integration jobs, not from the unit-suite results.
 
 A separate [MongoDB integration suite](docs/mongodb-integration-tests.md) passed
 9 tests on 14 December 2026 using a real temporary replica set. It verifies
@@ -466,6 +469,8 @@ not automated full-payment coverage or a live-money sale.
 Historical deployment, authentication and AI checks are retained in the
 [28 October production record](docs/production-check-2026-10-28.md), with synthetic
 data and AI validation results in the [dataset record](docs/demo-month-dataset-2026-10-28.md).
+The [14 December local verification record](docs/verification-2026-12-14.md)
+preserves the earlier 573-test baseline, commands, environment and limitations.
 
 ## Screenshots
 
@@ -553,26 +558,25 @@ the backend.
 ### 3. Seed local data
 
 ```bash
-cd backend
-npm run seed:meals
-npm run seed:demo-users
-ALLOW_DEMO_ORDER_SEED=true npm run seed:demo-orders
+npm --prefix backend run seed:meals
+npm --prefix backend run seed:demo-users
+ALLOW_DEMO_ORDER_SEED=true npm --prefix backend run seed:demo-orders
 ```
 
 ### 4. Run the app
 
+Run both terminals from the repository root.
+
 Terminal 1:
 
 ```bash
-cd backend
-npm run dev
+npm --prefix backend run dev
 ```
 
 Terminal 2:
 
 ```bash
-cd frontend
-npm start
+npm --prefix frontend start
 ```
 
 Open [http://localhost:5173](http://localhost:5173).
@@ -628,14 +632,14 @@ The four CI jobs have no dependencies on one another and can run in parallel,
 subject to runner availability. The configured suites currently total **586
 tests/checks**: 343 backend, 222 frontend, 10 deployment-planner, 9 MongoDB and
 2 Browser E2E. The three Stripe API checks remain local, explicitly invoked
-tests. This count describes the configured suites, not a completed hosted run;
-the new integration jobs still need their first GitHub Actions verification.
+tests. All four jobs passed in the
+[18 December hosted run](https://github.com/xiudou401/burger/actions/runs/50288992003).
 
 The `Deploy AWS` GitHub Actions workflow automatically selects changed services
 only after the entire push-triggered `CI` workflow succeeds on the latest
 `main` commit, including MongoDB and Browser E2E. Preventing PR merges is a
-separate repository setting: make all four jobs required branch status checks
-after their first successful run.
+separate repository setting: configure all four jobs as required branch status
+checks; a successful workflow alone does not enforce branch protection.
 
 Deployment planning compares each service with its own last recorded deployed
 commit. Frontend and backend jobs run independently in parallel; only backend deployment waits
@@ -677,19 +681,17 @@ The project includes design notes for the main engineering decisions:
 ## Test Commands
 
 ```bash
-cd backend
-npm run lint
-npm run typecheck
-npm run format:check
-npm test
-npm run build
+npm --prefix backend run lint
+npm --prefix backend run typecheck
+npm --prefix backend run format:check
+npm --prefix backend test
+npm --prefix backend run build
 
-cd ../frontend
-npm run lint
-npm run typecheck
-npm run format:check
-npm test
-npm run build
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+npm --prefix frontend run format:check
+npm --prefix frontend test
+npm --prefix frontend run build
 ```
 
 Run `npm run format` in either project to format its source files, or
@@ -704,9 +706,7 @@ the repository root:
 
 ```bash
 # Install the browser once, then run local browser E2E tests.
-cd backend
-npx playwright install chromium
-cd ..
+npm --prefix backend exec -- playwright install chromium
 npm --prefix backend run test:e2e
 
 # Requires STRIPE_TEST_SECRET_KEY supplied securely in the environment.

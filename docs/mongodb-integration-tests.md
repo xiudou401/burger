@@ -34,9 +34,10 @@ The existing runner starts its own temporary replica set; no production URI
 or Stripe, AWS, email or AI secrets are supplied. The job has a 15-minute timeout
 and retains the test failure log for seven days.
 
-This workflow configuration is not itself a successful hosted-run record.
-After its first successful GitHub run, `MongoDB integration` can be selected
-as a required status check in the repository's branch rules. Browser E2E runs
+The [18 December 2026 run on main](https://github.com/xiudou401/burger/actions/runs/50288992003)
+passed all four CI jobs, including all nine MongoDB integration tests.
+`MongoDB integration` can be selected as a required status check in the
+repository's branch rules. Browser E2E runs
 in its own CI job; Stripe API checks remain a separate local suite.
 
 ## Verified on 14 December 2026
@@ -49,7 +50,7 @@ in its own CI job; Stripe API checks remain a separate local suite.
 
 Local recheck on 17 December 2026: all nine tests and integration typechecking
 passed again; the runner stopped MongoDB and removed its temporary directory.
-The Linux CI job still requires its first hosted run after this change is pushed.
+The Linux CI job subsequently passed in the linked 18 December hosted run.
 
 | Real database scenario                        | Observed assertion                                                                                |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
