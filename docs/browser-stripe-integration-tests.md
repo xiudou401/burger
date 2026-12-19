@@ -14,7 +14,8 @@ Playwright Chromium browser with Linux dependencies and uses a temporary MongoDB
 supplied. The job has a 20-minute timeout and retains failure logs and available
 screenshots for seven days. Final open-page screenshots are captured before
 teardown on a best-effort basis, including after test failures; a hard process
-termination may prevent capture. The first hosted run remains to be verified.
+termination may prevent capture. Both browser tests passed in the
+[18 December 2026 Linux run on main](https://github.com/xiudou401/burger/actions/runs/50288992003).
 Stripe API checks are not run in CI.
 
 Local recheck on 17 December 2026: both browser tests passed with installed
@@ -22,8 +23,8 @@ Chrome 159.0.8154.59 after fixing a StrictMode permission-guard revalidation
 subscription that could leave the admin page stuck restoring its session.
 Focused component tests cover successful and failed revalidation under
 StrictMode. Staff navigation now uses the real Orders link, and teardown saves
-final page screenshots before closing contexts. This local result does not
-replace the first Linux GitHub Actions run.
+final page screenshots before closing contexts. The separate Linux result is
+recorded in the linked 18 December GitHub Actions run.
 
 Prerequisites: repository dependencies, local `mongod`, and a Playwright browser.
 
