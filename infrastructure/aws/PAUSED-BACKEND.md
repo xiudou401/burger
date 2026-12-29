@@ -14,6 +14,27 @@ The ALB was recreated with the preserved network configuration and HTTP listener
 - Verified HTTP 200 for the official storefront, `/api/health`, `/api/menu-items?page=1&limit=2` (42 total menu items), and the Socket.IO Engine.IO polling handshake.
 - These checks do not validate authenticated login, a complete WebSocket connection, Stripe payment/webhook delivery, or email delivery. Recheck those flows manually and review any Stripe payments submitted while the backend was paused.
 
+## Paused again on 2026-12-29
+
+At the owner's request, the same cost-saving pause was applied again. Verified:
+
+- GitHub `Deploy AWS` workflow is `disabled_manually`; no deployment was active.
+- ECS service desired/running/pending counts are `0/0/0`.
+- Latest preserved task definition is `burger-club-api:139`; restore desired count to `1`.
+- ALB `burger-club-alb` (`f68d5571b3b147af`) was deleted. Its network interfaces disappeared and the final regional Elastic IP list was empty.
+- No application autoscaling target exists for this ECS service.
+- The target group, ECS service/network configuration, CloudFront, S3, ECR, secrets and database were not deleted or changed.
+- CloudFront still references the deleted ALB DNS name; replace only that API origin with the newly created ALB DNS name when restoring.
+
+This stops the identified backend compute, ALB and associated public-IP costs,
+not every AWS charge. Retained storage, secrets, DNS and traffic can still incur
+charges. Menu APIs, authentication, ordering, webhooks, reconciliation and Outbox
+processing are unavailable while paused. Existing Stripe checkout links are not
+automatically expired; reconcile payments when restoring.
+
+Use the resume procedure below and revision `139` rather than the older
+pre-pause revision listed in the historical resource inventory.
+
 ## Resources to preserve
 
 - Region: `ap-southeast-2`; account: `654654367739`.
